@@ -10,3 +10,14 @@ database.password=CHANGE_ME
 
 # Максимальное количество соединений с базой данных
 database.pool-size=10
+
+# Server runtime settings
+server.thread-pool-size=20
+server.session-timeout-seconds=1800
+
+# Installment rules
+rules.term.min=3
+rules.term.max=24
+rules.down_payment.min_percent=10
+rules.financed.max=10000.00
+rules.active.max=2
