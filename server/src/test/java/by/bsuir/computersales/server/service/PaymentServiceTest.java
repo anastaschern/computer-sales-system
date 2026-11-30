@@ -567,6 +567,61 @@ class PaymentServiceTest {
                 updatedSale.getStatus()
         );
     }
+    @Test
+    void shouldRejectDuplicatePaymentReferenceNumber() {
+        Payment firstPayment = createPayment(
+                PaymentPurpose.DOWN_PAYMENT,
+                "100.00",
+                null,
+                null
+        );
+
+        Payment firstResult = paymentService.registerPayment(
+                firstPayment,
+                operator,
+                applicationId
+        );
+
+        assertNotNull(firstResult.getPaymentId());
+
+        Payment duplicatePayment = new Payment(
+                null,
+                sale,
+                null,
+                null,
+                LocalDateTime.now(),
+                new BigDecimal("100.00"),
+                PaymentMethod.CASH,
+                PaymentPurpose.DOWN_PAYMENT,
+                firstPayment.getReferenceNumber()
+        );
+
+        assertThrows(
+                BusinessRuleException.class,
+                () -> paymentService.registerPayment(
+                        duplicatePayment,
+                        operator,
+                        applicationId
+                )
+        );
+
+        List<Payment> payments =
+                paymentDao.findBySaleId(sale.getSaleId());
+
+        long duplicateCount = payments.stream()
+                .filter(payment ->
+                        firstPayment.getReferenceNumber().equals(
+                                payment.getReferenceNumber()
+                        )
+                )
+                .count();
+
+        assertEquals(
+                1,
+                duplicateCount,
+                "Платёж с повторным номером не должен сохраняться"
+        );
+    }
 
     private Payment createPayment(
             PaymentPurpose purpose,
