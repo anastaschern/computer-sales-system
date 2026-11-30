@@ -21,3 +21,7 @@ Thumbs.db
 server.properties
 server-test.properties
 
+
+# Временные файлы анализа и тестирования
+payment-*.txt
+admin_test_hash.tmp
