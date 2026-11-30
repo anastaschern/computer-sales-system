@@ -6,8 +6,9 @@ import by.bsuir.computersales.server.config.ServerConfig;
 import by.bsuir.computersales.server.dao.*;
 import by.bsuir.computersales.server.database.DatabaseManager;
 import by.bsuir.computersales.server.exception.BusinessRuleException;
-import org.junit.jupiter.api.*;
+import by.bsuir.computersales.server.exception.ValidationException;
 
+import org.junit.jupiter.api.*;
 import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -183,6 +184,40 @@ class PaymentServiceTest {
             referenceNumbers.clear();
             applicationId = null;
         }
+    }
+    @Test
+    void shouldRejectPaymentWithFutureDate() {
+        Payment payment = createPayment(
+                PaymentPurpose.DOWN_PAYMENT,
+                "100.00",
+                null,
+                null
+        );
+
+        payment.setPaymentDate(
+                LocalDateTime.now().plusDays(1)
+        );
+
+        assertThrows(
+                ValidationException.class,
+                () -> paymentService.registerPayment(
+                        payment,
+                        operator,
+                        applicationId
+                )
+        );
+
+        List<Payment> payments =
+                paymentDao.findBySaleId(sale.getSaleId());
+
+        assertTrue(
+                payments.stream().noneMatch(item ->
+                        payment.getReferenceNumber().equals(
+                                item.getReferenceNumber()
+                        )
+                ),
+                "Платёж с будущей датой не должен сохраняться"
+        );
     }
 
     @Test
