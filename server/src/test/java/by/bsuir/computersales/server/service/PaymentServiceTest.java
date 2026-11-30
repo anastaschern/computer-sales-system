@@ -254,6 +254,19 @@ class PaymentServiceTest {
                 "Платёж по чужой продаже не должен сохраняться"
         );
     }
+    @Test
+    void shouldRejectPaymentWithZeroAmount() {
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> createPayment(
+                        PaymentPurpose.DOWN_PAYMENT,
+                        "0.00",
+                        null,
+                        null
+                ),
+                "Платёж с нулевой суммой не должен создаваться"
+        );
+    }
 
     @Test
     void shouldRegisterDownPayment() {
