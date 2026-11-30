@@ -219,6 +219,41 @@ class PaymentServiceTest {
                 "Платёж с будущей датой не должен сохраняться"
         );
     }
+    @Test
+    void shouldRejectPaymentForDifferentSale() {
+        Payment payment = createPayment(
+                PaymentPurpose.DOWN_PAYMENT,
+                "100.00",
+                null,
+                null
+        );
+
+        Sale anotherSale = saleDao.findById(1L)
+                .orElseThrow();
+
+        payment.setSale(anotherSale);
+
+        assertThrows(
+                BusinessRuleException.class,
+                () -> paymentService.registerPayment(
+                        payment,
+                        operator,
+                        applicationId
+                )
+        );
+
+        List<Payment> payments =
+                paymentDao.findBySaleId(anotherSale.getSaleId());
+
+        assertTrue(
+                payments.stream().noneMatch(item ->
+                        payment.getReferenceNumber().equals(
+                                item.getReferenceNumber()
+                        )
+                ),
+                "Платёж по чужой продаже не должен сохраняться"
+        );
+    }
 
     @Test
     void shouldRegisterDownPayment() {
