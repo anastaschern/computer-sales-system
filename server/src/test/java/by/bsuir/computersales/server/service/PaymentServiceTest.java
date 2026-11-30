@@ -214,6 +214,107 @@ class PaymentServiceTest {
         );
     }
     @Test
+    void shouldRejectDownPaymentForUnapprovedApplication() {
+        application.setStatus(
+                InstallmentApplicationStatus.CREATED
+        );
+        applicationDao.update(application);
+
+        Payment payment = createPayment(
+                PaymentPurpose.DOWN_PAYMENT,
+                "100.00",
+                null,
+                null
+        );
+
+        assertThrows(
+                BusinessRuleException.class,
+                () -> paymentService.registerPayment(
+                        payment,
+                        operator,
+                        applicationId
+                )
+        );
+
+        List<Payment> payments =
+                paymentDao.findBySaleId(sale.getSaleId());
+
+        assertTrue(
+                payments.stream().noneMatch(item ->
+                        payment.getReferenceNumber().equals(
+                                item.getReferenceNumber()
+                        )
+                ),
+                "Взнос по не одобренной заявке не должен сохраняться"
+        );
+
+        InstallmentApplication updatedApplication =
+                applicationDao.findById(applicationId)
+                        .orElseThrow();
+
+        assertEquals(
+                InstallmentApplicationStatus.CREATED,
+                updatedApplication.getStatus()
+        );
+    }
+    @Test
+    void shouldRejectSchedulePaymentForUnapprovedApplication() {
+        Payment downPayment = createPayment(
+                PaymentPurpose.DOWN_PAYMENT,
+                "300.00",
+                null,
+                null
+        );
+
+        paymentService.registerPayment(
+                downPayment,
+                operator,
+                applicationId
+        );
+
+        application.setStatus(
+                InstallmentApplicationStatus.CREATED
+        );
+        applicationDao.update(application);
+
+        Payment schedulePayment = createPayment(
+                PaymentPurpose.INSTALLMENT_PAYMENT,
+                "100.00",
+                application,
+                1
+        );
+
+        assertThrows(
+                BusinessRuleException.class,
+                () -> paymentService.registerPayment(
+                        schedulePayment,
+                        operator
+                )
+        );
+
+        List<Payment> payments =
+                paymentDao.findBySaleId(sale.getSaleId());
+
+        assertTrue(
+                payments.stream().noneMatch(item ->
+                        schedulePayment.getReferenceNumber().equals(
+                                item.getReferenceNumber()
+                        )
+                ),
+                "Платёж по графику не должен сохраняться"
+        );
+
+        InstallmentApplication updatedApplication =
+                applicationDao.findById(applicationId)
+                        .orElseThrow();
+
+        assertEquals(
+                InstallmentApplicationStatus.CREATED,
+                updatedApplication.getStatus()
+        );
+    }
+
+    @Test
     void shouldSupportPartialDownPaymentAndRejectRepeatedPayment() {
         Payment firstPayment = createPayment(
                 PaymentPurpose.DOWN_PAYMENT,
