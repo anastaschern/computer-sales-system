@@ -162,6 +162,16 @@ class PaymentServiceTest {
                     statement.setLong(1, applicationId);
                     statement.executeUpdate();
                 }
+                try (PreparedStatement statement =
+                             connection.prepareStatement(
+                                     """
+                                     UPDATE sales
+                                     SET status = 'REGISTERED'
+                                     WHERE sale_id = 1
+                                     """
+                             )) {
+                    statement.executeUpdate();
+                }
             }
 
             try (PreparedStatement statement =
@@ -267,6 +277,107 @@ class PaymentServiceTest {
                 "Платёж с нулевой суммой не должен создаваться"
         );
     }
+    @Test
+    void shouldRejectPaymentByInstallmentSpecialist() {
+        User specialist = new User(
+                3L,
+                "specialist_test",
+                new Role(
+                        3L,
+                        RoleType.INSTALLMENT_SPECIALIST,
+                        "Специалист по рассрочке"
+                ),
+                true,
+                LocalDateTime.now()
+        );
+
+        Payment payment = createPayment(
+                PaymentPurpose.DOWN_PAYMENT,
+                "100.00",
+                null,
+                null
+        );
+
+        assertThrows(
+                BusinessRuleException.class,
+                () -> paymentService.registerPayment(
+                        payment,
+                        specialist,
+                        applicationId
+                ),
+                "Специалист по рассрочке не должен регистрировать платежи"
+        );
+
+        List<Payment> payments =
+                paymentDao.findBySaleId(sale.getSaleId());
+
+        assertTrue(
+                payments.stream().noneMatch(item ->
+                        payment.getReferenceNumber().equals(
+                                item.getReferenceNumber()
+                        )
+                ),
+                "Платёж специалиста не должен сохраняться"
+        );
+    }
+
+    @Test
+    void shouldRejectPaymentByInactiveOperator() {
+        User inactiveManager = new User(
+                2L,
+                "manager_test",
+                new Role(2L, RoleType.SALES_MANAGER, "Менеджер по продажам"),
+                false,
+                LocalDateTime.now()
+        );
+
+        Payment payment = createPayment(
+                PaymentPurpose.DOWN_PAYMENT,
+                "100.00",
+                null,
+                null
+        );
+
+        assertThrows(
+                BusinessRuleException.class,
+                () -> paymentService.registerPayment(payment, inactiveManager, applicationId),
+                "Неактивный сотрудник не должен регистрировать платежи"
+        );
+
+        List<Payment> payments = paymentDao.findBySaleId(sale.getSaleId());
+
+        assertTrue(
+                payments.stream().noneMatch(
+                        item -> payment.getReferenceNumber().equals(item.getReferenceNumber())
+                ),
+                "Платёж неактивного сотрудника не должен сохраняться"
+        );
+    }
+
+    @Test
+    void shouldRejectPaymentWithoutOperator() {
+        Payment payment = createPayment(
+                PaymentPurpose.DOWN_PAYMENT,
+                "100.00",
+                null,
+                null
+        );
+
+        assertThrows(
+                ValidationException.class,
+                () -> paymentService.registerPayment(payment, null, applicationId),
+                "Платёж без оператора не должен регистрироваться"
+        );
+
+        List<Payment> payments = paymentDao.findBySaleId(sale.getSaleId());
+
+        assertTrue(
+                payments.stream().noneMatch(
+                        item -> payment.getReferenceNumber().equals(item.getReferenceNumber())
+                ),
+                "Платёж без оператора не должен сохраняться"
+        );
+    }
 
     @Test
     void shouldRegisterDownPayment() {
@@ -296,6 +407,52 @@ class PaymentServiceTest {
                 updated.getStatus()
         );
     }
+
+    @Test
+    void shouldRejectDownPaymentForApplicationOnReview() {
+        application.setStatus(
+                InstallmentApplicationStatus.ON_REVIEW
+        );
+        applicationDao.update(application);
+
+        Payment payment = createPayment(
+                PaymentPurpose.DOWN_PAYMENT,
+                "100.00",
+                null,
+                null
+        );
+
+        assertThrows(
+                BusinessRuleException.class,
+                () -> paymentService.registerPayment(
+                        payment,
+                        operator,
+                        applicationId
+                )
+        );
+
+        List<Payment> payments =
+                paymentDao.findBySaleId(sale.getSaleId());
+
+        assertTrue(
+                payments.stream().noneMatch(item ->
+                        payment.getReferenceNumber().equals(
+                                item.getReferenceNumber()
+                        )
+                ),
+                "Платёж по заявке на рассмотрении не должен сохраняться"
+        );
+
+        InstallmentApplication updatedApplication =
+                applicationDao.findById(applicationId)
+                        .orElseThrow();
+
+        assertEquals(
+                InstallmentApplicationStatus.ON_REVIEW,
+                updatedApplication.getStatus()
+        );
+    }
+
     @Test
     void shouldRejectDownPaymentForUnapprovedApplication() {
         application.setStatus(
@@ -340,6 +497,143 @@ class PaymentServiceTest {
                 updatedApplication.getStatus()
         );
     }
+    @Test
+    void shouldRejectPaymentForCompletedApplication() {
+        application.setStatus(
+                InstallmentApplicationStatus.COMPLETED
+        );
+        applicationDao.update(application);
+
+        Payment payment = createPayment(
+                PaymentPurpose.DOWN_PAYMENT,
+                "100.00",
+                null,
+                null
+        );
+
+        assertThrows(
+                BusinessRuleException.class,
+                () -> paymentService.registerPayment(
+                        payment,
+                        operator,
+                        applicationId
+                ),
+                "По завершённой заявке нельзя регистрировать платежи"
+        );
+
+        List<Payment> payments =
+                paymentDao.findBySaleId(sale.getSaleId());
+
+        assertTrue(
+                payments.stream().noneMatch(item ->
+                        payment.getReferenceNumber().equals(
+                                item.getReferenceNumber()
+                        )
+                ),
+                "Платёж по завершённой заявке не должен сохраняться"
+        );
+
+        InstallmentApplication updatedApplication =
+                applicationDao.findById(applicationId)
+                        .orElseThrow();
+
+        assertEquals(
+                InstallmentApplicationStatus.COMPLETED,
+                updatedApplication.getStatus()
+        );
+    }
+    @Test
+    void shouldRejectPaymentForRejectedApplication() {
+        application.setStatus(
+                InstallmentApplicationStatus.REJECTED
+        );
+        application.setDecisionReason("Тестовая причина отклонения");
+        applicationDao.update(application);
+
+        Payment payment = createPayment(
+                PaymentPurpose.DOWN_PAYMENT,
+                "100.00",
+                null,
+                null
+        );
+
+        assertThrows(
+                BusinessRuleException.class,
+                () -> paymentService.registerPayment(
+                        payment,
+                        operator,
+                        applicationId
+                )
+        );
+
+        List<Payment> payments =
+                paymentDao.findBySaleId(sale.getSaleId());
+
+        assertTrue(
+                payments.stream().noneMatch(item ->
+                        payment.getReferenceNumber().equals(
+                                item.getReferenceNumber()
+                        )
+                ),
+                "Платёж по отклонённой заявке не должен сохраняться"
+        );
+
+        InstallmentApplication updatedApplication =
+                applicationDao.findById(applicationId)
+                        .orElseThrow();
+
+        assertEquals(
+                InstallmentApplicationStatus.REJECTED,
+                updatedApplication.getStatus()
+        );
+    }
+
+    @Test
+    void shouldRejectPaymentForReturnedApplication() {
+        application.setStatus(
+                InstallmentApplicationStatus.RETURNED
+        );
+        application.setDecisionReason("Необходимо исправить данные");
+        applicationDao.update(application);
+
+        Payment payment = createPayment(
+                PaymentPurpose.DOWN_PAYMENT,
+                "100.00",
+                null,
+                null
+        );
+
+        assertThrows(
+                BusinessRuleException.class,
+                () -> paymentService.registerPayment(
+                        payment,
+                        operator,
+                        applicationId
+                )
+        );
+
+        List<Payment> payments =
+                paymentDao.findBySaleId(sale.getSaleId());
+
+        assertTrue(
+                payments.stream().noneMatch(item ->
+                        payment.getReferenceNumber().equals(
+                                item.getReferenceNumber()
+                        )
+                ),
+                "Платёж по возвращённой заявке не должен сохраняться"
+        );
+
+        InstallmentApplication updatedApplication =
+                applicationDao.findById(applicationId)
+                        .orElseThrow();
+
+        assertEquals(
+                InstallmentApplicationStatus.RETURNED,
+                updatedApplication.getStatus()
+        );
+    }
+
     @Test
     void shouldRejectSchedulePaymentForUnapprovedApplication() {
         Payment downPayment = createPayment(
@@ -804,6 +1098,253 @@ class PaymentServiceTest {
                 1,
                 duplicateCount,
                 "Платёж с повторным номером не должен сохраняться"
+        );
+    }
+
+
+
+    @Test
+    void shouldRejectPaymentForCompletedSale() throws SQLException {
+        setSaleStatus(SaleStatus.COMPLETED);
+
+        Payment payment = createPayment(
+                PaymentPurpose.DOWN_PAYMENT,
+                "100.00",
+                null,
+                null
+        );
+
+        assertThrows(
+                BusinessRuleException.class,
+                () -> paymentService.registerPayment(
+                        payment,
+                        operator,
+                        applicationId
+                )
+        );
+
+        assertPaymentNotSaved(payment);
+    }
+
+    @Test
+    void shouldRejectPaymentForPaidSale() throws SQLException {
+        setSaleStatus(SaleStatus.PAID);
+
+        Payment payment = createPayment(
+                PaymentPurpose.DOWN_PAYMENT,
+                "100.00",
+                null,
+                null
+        );
+
+        assertThrows(
+                BusinessRuleException.class,
+                () -> paymentService.registerPayment(
+                        payment,
+                        operator,
+                        applicationId
+                )
+        );
+
+        assertPaymentNotSaved(payment);
+    }
+
+    @Test
+    void shouldRejectFullPaymentForInstallmentSale() {
+        Payment payment = createPayment(
+                PaymentPurpose.FULL_PAYMENT,
+                "100.00",
+                null,
+                null
+        );
+
+        assertThrows(
+                BusinessRuleException.class,
+                () -> paymentService.registerPayment(
+                        payment,
+                        operator
+                )
+        );
+
+        assertPaymentNotSaved(payment);
+    }
+
+    @Test
+    void shouldRejectNullPayment() {
+        assertThrows(
+                ValidationException.class,
+                () -> paymentService.registerPayment(
+                        null,
+                        operator
+                )
+        );
+    }
+
+    @Test
+    void shouldRejectPaymentWithExistingId() {
+        Payment payment = createPayment(
+                PaymentPurpose.DOWN_PAYMENT,
+                "100.00",
+                null,
+                null
+        );
+
+        payment.setPaymentId(1L);
+
+        assertThrows(
+                ValidationException.class,
+                () -> paymentService.registerPayment(
+                        payment,
+                        operator,
+                        applicationId
+                )
+        );
+
+        assertPaymentNotSaved(payment);
+    }
+
+    @Test
+    void shouldRegisterFullPaymentForOrdinarySale() {
+        Sale fullPaymentSale = saleDao.findById(1L)
+                .orElseThrow();
+
+        BigDecimal totalAmount = fullPaymentSale.getTotalAmount();
+
+        assertTrue(totalAmount.signum() > 0);
+        assertEquals(
+                PaymentType.FULL_PAYMENT,
+                fullPaymentSale.getPaymentType()
+        );
+        assertEquals(
+                SaleStatus.REGISTERED,
+                fullPaymentSale.getStatus()
+        );
+
+        Payment payment = createPaymentForSale(
+                fullPaymentSale,
+                PaymentPurpose.FULL_PAYMENT,
+                totalAmount
+        );
+
+        Payment result = paymentService.registerPayment(
+                payment,
+                operator
+        );
+
+        assertNotNull(result.getPaymentId());
+
+        Sale updatedSale = saleDao.findById(1L)
+                .orElseThrow();
+
+        assertEquals(SaleStatus.PAID, updatedSale.getStatus());
+    }
+
+    @Test
+    void shouldRejectFullPaymentOverpayment() {
+        Sale fullPaymentSale = saleDao.findById(1L)
+                .orElseThrow();
+
+        assertEquals(
+                PaymentType.FULL_PAYMENT,
+                fullPaymentSale.getPaymentType()
+        );
+
+        BigDecimal excessiveAmount = fullPaymentSale
+                .getTotalAmount()
+                .add(new BigDecimal("0.01"));
+
+        Payment payment = createPaymentForSale(
+                fullPaymentSale,
+                PaymentPurpose.FULL_PAYMENT,
+                excessiveAmount
+        );
+
+        assertThrows(
+                BusinessRuleException.class,
+                () -> paymentService.registerPayment(
+                        payment,
+                        operator
+                )
+        );
+
+        assertPaymentNotSaved(payment);
+    }
+
+    @Test
+    void shouldRejectFullPaymentForInstallmentSaleAfterStatusChange()
+            throws SQLException {
+        setSaleStatus(SaleStatus.PAID);
+
+        Payment payment = createPayment(
+                PaymentPurpose.FULL_PAYMENT,
+                "100.00",
+                null,
+                null
+        );
+
+        assertThrows(
+                BusinessRuleException.class,
+                () -> paymentService.registerPayment(
+                        payment,
+                        operator
+                )
+        );
+
+        assertPaymentNotSaved(payment);
+    }
+
+    private void setSaleStatus(SaleStatus status)
+            throws SQLException {
+        try (Connection connection =
+                     databaseManager.getConnection();
+             PreparedStatement statement =
+                     connection.prepareStatement(
+                             """
+                             UPDATE sales
+                             SET status = ?
+                             WHERE sale_id = 3
+                             """
+                     )) {
+
+            statement.setString(1, status.name());
+            assertEquals(1, statement.executeUpdate());
+        }
+    }
+
+    private void assertPaymentNotSaved(Payment payment) {
+        List<Payment> payments =
+                paymentDao.findBySaleId(payment.getSale().getSaleId());
+
+        assertTrue(
+                payments.stream().noneMatch(item ->
+                        payment.getReferenceNumber().equals(
+                                item.getReferenceNumber()
+                        )
+                ),
+                "Отклонённый платёж не должен сохраняться"
+        );
+    }
+
+    private Payment createPaymentForSale(
+            Sale paymentSale,
+            PaymentPurpose purpose,
+            BigDecimal amount
+    ) {
+        String referenceNumber =
+                "TEST-SERVICE-" + UUID.randomUUID();
+
+        referenceNumbers.add(referenceNumber);
+
+        return new Payment(
+                null,
+                paymentSale,
+                null,
+                null,
+                LocalDateTime.now(),
+                amount,
+                PaymentMethod.CASH,
+                purpose,
+                referenceNumber
         );
     }
 
