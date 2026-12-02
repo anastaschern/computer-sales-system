@@ -5,6 +5,7 @@ import by.bsuir.computersales.common.model.Sale;
 import by.bsuir.computersales.common.model.SaleItem;
 import by.bsuir.computersales.server.config.ServerConfig;
 import by.bsuir.computersales.server.database.DatabaseManager;
+import by.bsuir.computersales.server.testutil.DatabaseTestSupport;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -30,10 +31,8 @@ class SaleDaoImplTest {
 
     @BeforeAll
     static void setUpDatabase() {
-        ServerConfig config =
-                ServerConfig.load(Path.of("../server-test.properties"));
-
-        databaseManager = new DatabaseManager(config);
+        databaseManager =
+                DatabaseTestSupport.createDatabaseManagerOrSkip();
     }
 
     @AfterAll

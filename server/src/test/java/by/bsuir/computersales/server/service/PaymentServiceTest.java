@@ -7,7 +7,7 @@ import by.bsuir.computersales.server.dao.*;
 import by.bsuir.computersales.server.database.DatabaseManager;
 import by.bsuir.computersales.server.exception.BusinessRuleException;
 import by.bsuir.computersales.server.exception.ValidationException;
-
+import by.bsuir.computersales.server.testutil.DatabaseTestSupport;
 import org.junit.jupiter.api.*;
 import java.math.BigDecimal;
 import java.nio.file.Path;
@@ -43,10 +43,8 @@ class PaymentServiceTest {
 
     @BeforeAll
     static void setUpDatabase() {
-        ServerConfig config =
-                ServerConfig.load(Path.of("../server-test.properties"));
-
-        databaseManager = new DatabaseManager(config);
+        databaseManager =
+                DatabaseTestSupport.createDatabaseManagerOrSkip();
     }
 
     @AfterAll

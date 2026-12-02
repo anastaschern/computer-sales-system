@@ -5,6 +5,7 @@ import by.bsuir.computersales.common.model.Role;
 import by.bsuir.computersales.common.model.RoleType;
 import by.bsuir.computersales.server.config.ServerConfig;
 import by.bsuir.computersales.server.database.DatabaseManager;
+import by.bsuir.computersales.server.testutil.DatabaseTestSupport;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -19,11 +20,8 @@ class RoleDaoImplTest {
         return new RoleDaoImpl(databaseManager);
     }
 
-    private DatabaseManager createDatabaseManager() throws Exception {
-        ServerConfig config = ServerConfig.load(
-                Path.of("../server-test.properties")
-        );
-        return new DatabaseManager(config);
+    private DatabaseManager createDatabaseManager() {
+        return DatabaseTestSupport.createDatabaseManagerOrSkip();
     }
 
     @Test
