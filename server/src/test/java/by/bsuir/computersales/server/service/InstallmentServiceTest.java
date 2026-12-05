@@ -642,6 +642,420 @@ class InstallmentServiceTest {
         );
     }
 
+    // Создание заявки на рассрочку
+
+    @Test
+    void createApplicationShouldCreateApplication() {
+        Sale sale = createSale(
+                10L,
+                createCustomer(),
+                "1000"
+        );
+
+        saleDao.setCustomerSales(List.of(sale));
+
+        Long applicationId = service.createApplication(
+                10L,
+                12,
+                new BigDecimal("100")
+        );
+
+        assertEquals(1L, applicationId);
+
+        InstallmentApplication application =
+                applicationDao.findById(applicationId).orElseThrow();
+
+        assertEquals(sale, application.getSale());
+        assertEquals(12, application.getTermMonths());
+        assertEquals(
+                new BigDecimal("100"),
+                application.getDownPaymentAmount()
+        );
+        assertEquals(
+                InstallmentApplicationStatus.CREATED,
+                application.getStatus()
+        );
+        assertNotNull(application.getApplicationDate());
+    }
+
+    @Test
+    void createApplicationShouldRejectUnknownSale() {
+        assertThrows(
+                RuntimeException.class,
+                () -> service.createApplication(
+                        999L,
+                        12,
+                        new BigDecimal("100")
+                )
+        );
+    }
+
+    @Test
+    void createApplicationShouldRejectFullPaymentSale() {
+        Sale sale = createSale(
+                10L,
+                createCustomer(),
+                "1000"
+        );
+
+        sale.setPaymentType(PaymentType.FULL_PAYMENT);
+        saleDao.setCustomerSales(List.of(sale));
+
+        assertThrows(
+                RuntimeException.class,
+                () -> service.createApplication(
+                        10L,
+                        12,
+                        new BigDecimal("100")
+                )
+        );
+    }
+
+    @Test
+    void createApplicationShouldRejectSaleWithInvalidStatus() {
+        Sale sale = createSale(
+                10L,
+                createCustomer(),
+                "1000"
+        );
+
+        sale.setStatus(SaleStatus.PAID);
+        saleDao.setCustomerSales(List.of(sale));
+
+        assertThrows(
+                RuntimeException.class,
+                () -> service.createApplication(
+                        10L,
+                        12,
+                        new BigDecimal("100")
+                )
+        );
+    }
+
+    @Test
+    void createApplicationShouldRejectTermBelowMinimum() {
+        Sale sale = createSale(
+                10L,
+                createCustomer(),
+                "1000"
+        );
+
+        saleDao.setCustomerSales(List.of(sale));
+
+        assertThrows(
+                RuntimeException.class,
+                () -> service.createApplication(
+                        10L,
+                        2,
+                        new BigDecimal("100")
+                )
+        );
+    }
+
+    @Test
+    void createApplicationShouldRejectTermAboveMaximum() {
+        Sale sale = createSale(
+                10L,
+                createCustomer(),
+                "1000"
+        );
+
+        saleDao.setCustomerSales(List.of(sale));
+
+        assertThrows(
+                RuntimeException.class,
+                () -> service.createApplication(
+                        10L,
+                        25,
+                        new BigDecimal("100")
+                )
+        );
+    }
+
+    @Test
+    void createApplicationShouldRejectDownPaymentEqualToSaleAmount() {
+        Sale sale = createSale(
+                10L,
+                createCustomer(),
+                "1000"
+        );
+
+        saleDao.setCustomerSales(List.of(sale));
+
+        assertThrows(
+                RuntimeException.class,
+                () -> service.createApplication(
+                        10L,
+                        12,
+                        new BigDecimal("1000")
+                )
+        );
+    }
+
+    @Test
+    void createApplicationShouldRejectDuplicateApplication() {
+        Sale sale = createSale(
+                10L,
+                createCustomer(),
+                "1000"
+        );
+
+        saleDao.setCustomerSales(List.of(sale));
+
+        applicationDao.add(
+                createApplication(sale, 50L)
+        );
+
+        assertThrows(
+                RuntimeException.class,
+                () -> service.createApplication(
+                        10L,
+                        12,
+                        new BigDecimal("100")
+                )
+        );
+    }
+
+    // Получение заявок
+
+    @Test
+    void findAllApplicationsShouldReturnAllApplications() {
+        InstallmentApplication first = createApplication(
+                createSale(1L, createCustomer(), "1000"),
+                1L
+        );
+
+        InstallmentApplication second = createApplication(
+                createSale(2L, createCustomer(), "2000"),
+                2L
+        );
+
+        applicationDao.add(first);
+        applicationDao.add(second);
+
+        List<InstallmentApplication> result =
+                service.findAllApplications();
+
+        assertEquals(2, result.size());
+        assertTrue(result.contains(first));
+        assertTrue(result.contains(second));
+    }
+
+    @Test
+    void findApplicationByIdShouldReturnApplication() {
+        InstallmentApplication application = createApplication(
+                createSale(1L, createCustomer(), "1000"),
+                1L
+        );
+
+        applicationDao.add(application);
+
+        Optional<InstallmentApplication> result =
+                service.findApplicationById(1L);
+
+        assertTrue(result.isPresent());
+        assertEquals(application, result.orElseThrow());
+    }
+
+    @Test
+    void findApplicationByIdShouldReturnEmptyForUnknownId() {
+        Optional<InstallmentApplication> result =
+                service.findApplicationById(999L);
+
+        assertTrue(result.isEmpty());
+    }
+
+    @Test
+    void findApplicationByIdShouldRejectInvalidId() {
+        assertThrows(
+                RuntimeException.class,
+                () -> service.findApplicationById(0L)
+        );
+    }
+
+    // Получение графика платежей
+
+    @Test
+    void getPaymentScheduleShouldReturnSchedule() {
+        InstallmentApplication application = createApplication(
+                createSale(1L, createCustomer(), "1000"),
+                1L
+        );
+
+        applicationDao.add(application);
+
+        PaymentScheduleItem item = new PaymentScheduleItem(
+                application,
+                1,
+                LocalDate.now().plusMonths(1),
+                new BigDecimal("75")
+        );
+
+        paymentScheduleDao.add(1L, item);
+
+        List<PaymentScheduleItem> result =
+                service.getPaymentSchedule(1L);
+
+        assertEquals(1, result.size());
+        assertEquals(item, result.get(0));
+    }
+
+    @Test
+    void getPaymentScheduleShouldReturnEmptyListWhenScheduleIsEmpty() {
+        InstallmentApplication application = createApplication(
+                createSale(1L, createCustomer(), "1000"),
+                1L
+        );
+
+        applicationDao.add(application);
+
+        List<PaymentScheduleItem> result =
+                service.getPaymentSchedule(1L);
+
+        assertTrue(result.isEmpty());
+    }
+
+    @Test
+    void getPaymentScheduleShouldRejectUnknownApplication() {
+        assertThrows(
+                RuntimeException.class,
+                () -> service.getPaymentSchedule(999L)
+        );
+    }
+
+    // Рассмотрение заявки
+
+    @Test
+    void reviewApplicationShouldRejectApplicationWithReason() {
+        InstallmentApplication application = createApplication(
+                createSale(1L, createCustomer(), "1000"),
+                1L
+        );
+
+        applicationDao.add(application);
+
+        InstallmentApplication result =
+                service.reviewApplication(
+                        1L,
+                        InstallmentApplicationStatus.REJECTED,
+                        "Недостаточный доход клиента",
+                        createReviewer()
+                );
+
+        assertEquals(
+                InstallmentApplicationStatus.REJECTED,
+                result.getStatus()
+        );
+
+        assertEquals(
+                "Недостаточный доход клиента",
+                result.getDecisionReason()
+        );
+
+        assertNotNull(result.getDecisionDate());
+        assertNotNull(result.getReviewer());
+    }
+
+    @Test
+    void reviewApplicationShouldReturnApplicationWithReason() {
+        InstallmentApplication application = createApplication(
+                createSale(1L, createCustomer(), "1000"),
+                1L
+        );
+
+        applicationDao.add(application);
+
+        InstallmentApplication result =
+                service.reviewApplication(
+                        1L,
+                        InstallmentApplicationStatus.RETURNED,
+                        "Необходимо предоставить дополнительные документы",
+                        createReviewer()
+                );
+
+        assertEquals(
+                InstallmentApplicationStatus.RETURNED,
+                result.getStatus()
+        );
+
+        assertEquals(
+                "Необходимо предоставить дополнительные документы",
+                result.getDecisionReason()
+        );
+
+        assertNotNull(result.getDecisionDate());
+    }
+
+    @Test
+    void reviewApplicationShouldRejectDecisionWithoutReason() {
+        InstallmentApplication application = createApplication(
+                createSale(1L, createCustomer(), "1000"),
+                1L
+        );
+
+        applicationDao.add(application);
+
+        assertThrows(
+                RuntimeException.class,
+                () -> service.reviewApplication(
+                        1L,
+                        InstallmentApplicationStatus.REJECTED,
+                        " ",
+                        createReviewer()
+                )
+        );
+    }
+
+    @Test
+    void reviewApplicationShouldRejectSalesManager() {
+        InstallmentApplication application = createApplication(
+                createSale(1L, createCustomer(), "1000"),
+                1L
+        );
+
+        applicationDao.add(application);
+
+        assertThrows(
+                RuntimeException.class,
+                () -> service.reviewApplication(
+                        1L,
+                        InstallmentApplicationStatus.REJECTED,
+                        "Причина отказа",
+                        createUser()
+                )
+        );
+
+        assertEquals(
+                InstallmentApplicationStatus.CREATED,
+                application.getStatus()
+        );
+    }
+
+    @Test
+    void reviewApplicationShouldRejectAlreadyReviewedApplication() {
+        InstallmentApplication application = createApplication(
+                createSale(1L, createCustomer(), "1000"),
+                1L
+        );
+
+        application.setDecisionReason("Первоначальный отказ");
+        application.setStatus(
+                InstallmentApplicationStatus.REJECTED
+        );
+
+        applicationDao.add(application);
+
+        assertThrows(
+                RuntimeException.class,
+                () -> service.reviewApplication(
+                        1L,
+                        InstallmentApplicationStatus.RETURNED,
+                        "Повторное рассмотрение",
+                        createReviewer()
+                )
+        );
+    }
+
     // Вспомогательные методы
 
     private Customer createCustomer() {
@@ -765,8 +1179,17 @@ class InstallmentServiceTest {
         private final List<InstallmentApplication> applications =
                 new ArrayList<>();
 
+        private long nextId = 1L;
+
         void add(InstallmentApplication application) {
             applications.add(application);
+
+            if (application.getApplicationId() != null) {
+                nextId = Math.max(
+                        nextId,
+                        application.getApplicationId() + 1
+                );
+            }
         }
 
         @Override
@@ -821,13 +1244,17 @@ class InstallmentServiceTest {
 
         @Override
         public Long create(InstallmentApplication application) {
+            long id = nextId++;
+
+            application.setApplicationId(id);
             applications.add(application);
-            return application.getApplicationId();
+
+            return id;
         }
 
         @Override
         public void update(InstallmentApplication application) {
-            // Обновление в тестах не требуется.
+            // Объект уже хранится в списке и изменяется по ссылке.
         }
     }
 

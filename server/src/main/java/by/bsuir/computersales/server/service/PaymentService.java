@@ -157,6 +157,42 @@ public class PaymentService {
                 )
         );
     }
+
+    /**
+     * Возвращает все зарегистрированные платежи.
+     */
+    public List<Payment> findAllPayments() {
+        return paymentDao.findAll();
+    }
+
+    /**
+     * Возвращает платежи конкретной продажи.
+     */
+    public List<Payment> findPaymentsBySaleId(Long saleId) {
+        if (saleId == null || saleId <= 0) {
+            throw new ValidationException(
+                    "Некорректный идентификатор продажи"
+            );
+        }
+
+        return paymentDao.findBySaleId(saleId);
+    }
+
+    /**
+     * Возвращает платежи конкретной заявки.
+     */
+    public List<Payment> findPaymentsByApplicationId(
+            Long applicationId
+    ) {
+        if (applicationId == null || applicationId <= 0) {
+            throw new ValidationException(
+                    "Некорректный идентификатор заявки"
+            );
+        }
+
+        return paymentDao.findByApplicationId(applicationId);
+    }
+
     /**
      * Проверяет сотрудника, выполняющего операцию.
      */

@@ -1,0 +1,571 @@
+
+package by.bsuir.computersales.server.network;
+
+import by.bsuir.computersales.common.dto.CreateInstallmentApplicationData;
+import by.bsuir.computersales.common.dto.GetPaymentsData;
+import by.bsuir.computersales.common.dto.LoginRequestData;
+import by.bsuir.computersales.common.dto.LoginResult;
+import by.bsuir.computersales.common.dto.RegisterPaymentData;
+import by.bsuir.computersales.common.dto.ReviewApplicationData;
+import by.bsuir.computersales.common.model.*;
+import by.bsuir.computersales.common.protocol.*;
+import by.bsuir.computersales.server.config.ServerConfig;
+import by.bsuir.computersales.server.dao.*;
+import by.bsuir.computersales.server.database.DatabaseManager;
+import by.bsuir.computersales.server.security.PasswordHasher;
+import by.bsuir.computersales.server.security.SessionManager;
+import by.bsuir.computersales.server.service.*;
+import by.bsuir.computersales.server.testutil.DatabaseTestSupport;
+import org.junit.jupiter.api.*;
+
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
+import java.math.BigDecimal;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class ClientHandlerInstallmentTest {
+
+    private static DatabaseManager databaseManager;
+
+    private static final Long SALE_ID = 3L;
+
+    private static final User ADMIN = new User(
+            1L,
+            "admin_test",
+            new Role(1L, RoleType.ADMIN, "Администратор"),
+            true,
+            LocalDateTime.now()
+    );
+
+    private static final User MANAGER = new User(
+            2L,
+            "manager_test",
+            new Role(2L, RoleType.SALES_MANAGER, "Менеджер по продажам"),
+            true,
+            LocalDateTime.now()
+    );
+
+    private final PasswordHasher passwordHasher = new PasswordHasher();
+
+    private UserDao userDao;
+    private SaleDao saleDao;
+    private InstallmentApplicationDao applicationDao;
+    private PaymentScheduleDao paymentScheduleDao;
+    private PaymentDao paymentDao;
+
+    private SaleService saleService;
+    private InstallmentService installmentService;
+    private PaymentService paymentService;
+
+    private String referenceNumber;
+    private Long applicationId;
+
+    @BeforeAll
+    static void setUpDatabase() {
+        databaseManager =
+                DatabaseTestSupport.createDatabaseManagerOrSkip();
+    }
+
+    @AfterAll
+    static void closeDatabase() {
+        if (databaseManager != null) {
+            databaseManager.close();
+        }
+    }
+
+    @BeforeEach
+    void setUp() throws Exception {
+        ServerConfig config =
+                ServerConfig.load(Path.of("../server-test.properties"));
+
+        saleDao = new SaleDaoImpl(databaseManager);
+        applicationDao =
+                new InstallmentApplicationDaoImpl(databaseManager);
+        paymentScheduleDao =
+                new PaymentScheduleDaoImpl(databaseManager);
+        paymentDao = new PaymentDaoImpl(databaseManager);
+
+        userDao = createUserDao();
+
+        saleService = new SaleService(saleDao);
+
+        installmentService = new InstallmentService(
+                applicationDao,
+                paymentScheduleDao,
+                paymentDao,
+                saleDao,
+                config,
+                databaseManager
+        );
+
+        paymentService = new PaymentService(
+                paymentDao,
+                paymentScheduleDao,
+                applicationDao,
+                saleDao,
+                databaseManager
+        );
+
+        Sale sale = saleDao.findById(SALE_ID)
+                .orElseThrow(() ->
+                        new IllegalStateException(
+                                "Тестовая продажа № 3 не найдена"
+                        )
+                );
+
+        assertEquals(PaymentType.INSTALLMENT, sale.getPaymentType());
+        assertEquals(SaleStatus.REGISTERED, sale.getStatus());
+    }
+
+    @AfterEach
+    void cleanUp() throws Exception {
+        if (databaseManager == null) {
+            return;
+        }
+
+        try (Connection connection = databaseManager.getConnection()) {
+
+            if (referenceNumber != null) {
+                try (PreparedStatement statement =
+                             connection.prepareStatement(
+                                     """
+                                     DELETE FROM payments
+                                     WHERE reference_number = ?
+                                     """
+                             )) {
+                    statement.setString(1, referenceNumber);
+                    statement.executeUpdate();
+                }
+            }
+
+            if (applicationId != null) {
+                try (PreparedStatement statement =
+                             connection.prepareStatement(
+                                     """
+                                     DELETE FROM payment_schedule
+                                     WHERE application_id = ?
+                                     """
+                             )) {
+                    statement.setLong(1, applicationId);
+                    statement.executeUpdate();
+                }
+
+                try (PreparedStatement statement =
+                             connection.prepareStatement(
+                                     """
+                                     DELETE FROM installment_applications
+                                     WHERE application_id = ?
+                                     """
+                             )) {
+                    statement.setLong(1, applicationId);
+                    statement.executeUpdate();
+                }
+            }
+
+            try (PreparedStatement statement =
+                         connection.prepareStatement(
+                                 """
+                                 UPDATE sales
+                                 SET status = 'REGISTERED'
+                                 WHERE sale_id = ?
+                                 """
+                         )) {
+                statement.setLong(1, SALE_ID);
+                statement.executeUpdate();
+            }
+        }
+    }
+
+    @Test
+    void shouldProcessInstallmentWorkflowThroughNetwork()
+            throws Exception {
+
+        referenceNumber = "NETWORK-TEST-" + UUID.randomUUID();
+
+        try (TestConnection connection = openConnection()) {
+
+            // 1. Авторизация менеджера.
+            String managerToken =
+                    connection.login("manager_test");
+
+            // 2. Создание заявки на рассрочку.
+            Response createResponse = connection.send(
+                    new Request(
+                            RequestType.CREATE_INSTALLMENT_APPLICATION,
+                            managerToken,
+                            new CreateInstallmentApplicationData(
+                                    SALE_ID,
+                                    3,
+                                    new BigDecimal("300.00")
+                            )
+                    )
+            );
+
+            assertEquals(
+                    ResponseStatus.SUCCESS,
+                    createResponse.getStatus(),
+                    createResponse.getMessage()
+            );
+
+            assertNotNull(createResponse.getPayload());
+
+            applicationId = (Long) createResponse.getPayload();
+
+            assertTrue(applicationId > 0);
+
+            // 3. Получение списка заявок.
+            Response listResponse = connection.send(
+                    new Request(
+                            RequestType.GET_INSTALLMENT_APPLICATIONS,
+                            managerToken,
+                            null
+                    )
+            );
+
+            assertEquals(
+                    ResponseStatus.SUCCESS,
+                    listResponse.getStatus()
+            );
+
+            assertInstanceOf(List.class, listResponse.getPayload());
+
+            List<?> applications =
+                    (List<?>) listResponse.getPayload();
+
+            assertTrue(
+                    applications.stream().anyMatch(item ->
+                            item instanceof InstallmentApplication app
+                                    && applicationId.equals(
+                                    app.getApplicationId()
+                            )
+                    )
+            );
+
+            // 4. Получение заявки по ID.
+            Response getResponse = connection.send(
+                    new Request(
+                            RequestType.GET_INSTALLMENT_APPLICATION_BY_ID,
+                            managerToken,
+                            applicationId
+                    )
+            );
+
+            assertEquals(
+                    ResponseStatus.SUCCESS,
+                    getResponse.getStatus()
+            );
+
+            assertInstanceOf(
+                    InstallmentApplication.class,
+                    getResponse.getPayload()
+            );
+
+            // 5. Авторизация администратора.
+            String adminToken =
+                    connection.login("admin_test");
+
+            // 6. Утверждение заявки.
+            Response reviewResponse = connection.send(
+                    new Request(
+                            RequestType.REVIEW_APPLICATION,
+                            adminToken,
+                            new ReviewApplicationData(
+                                    applicationId,
+                                    InstallmentApplicationStatus.APPROVED,
+                                    null
+                            )
+                    )
+            );
+
+            assertEquals(
+                    ResponseStatus.SUCCESS,
+                    reviewResponse.getStatus(),
+                    reviewResponse.getMessage()
+            );
+
+            InstallmentApplication reviewedApplication =
+                    (InstallmentApplication) reviewResponse.getPayload();
+
+            assertEquals(
+                    InstallmentApplicationStatus.APPROVED,
+                    reviewedApplication.getStatus()
+            );
+
+            // 7. Получение графика платежей.
+            Response scheduleResponse = connection.send(
+                    new Request(
+                            RequestType.GET_PAYMENT_SCHEDULE,
+                            managerToken,
+                            applicationId
+                    )
+            );
+
+            assertEquals(
+                    ResponseStatus.SUCCESS,
+                    scheduleResponse.getStatus()
+            );
+
+            assertInstanceOf(List.class, scheduleResponse.getPayload());
+
+            List<?> schedule =
+                    (List<?>) scheduleResponse.getPayload();
+
+            assertEquals(3, schedule.size());
+
+            // 8. Регистрация первоначального взноса.
+            Response paymentResponse = connection.send(
+                    new Request(
+                            RequestType.REGISTER_PAYMENT,
+                            managerToken,
+                            new RegisterPaymentData(
+                                    SALE_ID,
+                                    applicationId,
+                                    null,
+                                    LocalDateTime.now(),
+                                    new BigDecimal("300.00"),
+                                    PaymentMethod.CASH,
+                                    PaymentPurpose.DOWN_PAYMENT,
+                                    referenceNumber
+                            )
+                    )
+            );
+
+            assertEquals(
+                    ResponseStatus.SUCCESS,
+                    paymentResponse.getStatus(),
+                    paymentResponse.getMessage()
+            );
+
+            assertInstanceOf(Payment.class, paymentResponse.getPayload());
+
+            Payment registeredPayment =
+                    (Payment) paymentResponse.getPayload();
+
+            assertNotNull(registeredPayment.getPaymentId());
+            assertEquals(
+                    PaymentPurpose.DOWN_PAYMENT,
+                    registeredPayment.getPaymentPurpose()
+            );
+
+            // 9. Получение платежей по продаже.
+            Response paymentsResponse = connection.send(
+                    new Request(
+                            RequestType.GET_PAYMENTS,
+                            managerToken,
+                            new GetPaymentsData(SALE_ID, null)
+                    )
+            );
+
+            assertEquals(
+                    ResponseStatus.SUCCESS,
+                    paymentsResponse.getStatus()
+            );
+
+            assertInstanceOf(List.class, paymentsResponse.getPayload());
+
+            List<?> payments =
+                    (List<?>) paymentsResponse.getPayload();
+
+            assertTrue(
+                    payments.stream().anyMatch(item ->
+                            item instanceof Payment payment
+                                    && referenceNumber.equals(
+                                    payment.getReferenceNumber()
+                            )
+                    )
+            );
+        }
+    }
+
+    private UserDao createUserDao() {
+        String passwordHash =
+                passwordHasher.hashPassword("password123");
+
+        return new UserDao() {
+            @Override
+            public List<User> findAll() {
+                return List.of(ADMIN, MANAGER);
+            }
+
+            @Override
+            public Optional<User> findById(Long userId) {
+                if (ADMIN.getUserId().equals(userId)) {
+                    return Optional.of(ADMIN);
+                }
+
+                if (MANAGER.getUserId().equals(userId)) {
+                    return Optional.of(MANAGER);
+                }
+
+                return Optional.empty();
+            }
+
+            @Override
+            public Optional<User> findByLogin(String login) {
+                return findUser(login);
+            }
+
+            @Override
+            public Optional<UserCredentials> findCredentialsByLogin(
+                    String login
+            ) {
+                return findUser(login)
+                        .map(user ->
+                                new UserCredentials(user, passwordHash)
+                        );
+            }
+
+            private Optional<User> findUser(String login) {
+                if (ADMIN.getLogin().equals(login)) {
+                    return Optional.of(ADMIN);
+                }
+
+                if (MANAGER.getLogin().equals(login)) {
+                    return Optional.of(MANAGER);
+                }
+
+                return Optional.empty();
+            }
+        };
+    }
+
+    private TestConnection openConnection() throws Exception {
+        AuthService authService = new AuthService(
+                userDao,
+                passwordHasher,
+                new SessionManager(300)
+        );
+
+        ServerSocket listener = new ServerSocket(0);
+
+        Socket clientSocket = new Socket(
+                "127.0.0.1",
+                listener.getLocalPort()
+        );
+
+        Socket serverSocket = listener.accept();
+        listener.close();
+
+        clientSocket.setSoTimeout(5000);
+
+        ClientHandler handler = new ClientHandler(
+                serverSocket,
+                authService,
+                null,
+                userDao,
+                saleService,
+                installmentService,
+                paymentService
+        );
+
+        Thread handlerThread = new Thread(
+                handler,
+                "client-handler-installment-test"
+        );
+
+        handlerThread.start();
+
+        ObjectOutputStream output = new ObjectOutputStream(
+                clientSocket.getOutputStream()
+        );
+        output.flush();
+
+        ObjectInputStream input = new ObjectInputStream(
+                clientSocket.getInputStream()
+        );
+
+        return new TestConnection(
+                clientSocket,
+                handlerThread,
+                output,
+                input
+        );
+    }
+
+    private static class TestConnection implements AutoCloseable {
+
+        private final Socket clientSocket;
+        private final Thread handlerThread;
+        private final ObjectOutputStream output;
+        private final ObjectInputStream input;
+
+        private TestConnection(
+                Socket clientSocket,
+                Thread handlerThread,
+                ObjectOutputStream output,
+                ObjectInputStream input
+        ) {
+            this.clientSocket = clientSocket;
+            this.handlerThread = handlerThread;
+            this.output = output;
+            this.input = input;
+        }
+
+        private Response send(Request request) throws Exception {
+            output.writeObject(request);
+            output.flush();
+            output.reset();
+
+            return (Response) input.readObject();
+        }
+
+        private String login(String login) throws Exception {
+            Response response = send(
+                    new Request(
+                            RequestType.LOGIN,
+                            null,
+                            new LoginRequestData(
+                                    login,
+                                    "password123"
+                            )
+                    )
+            );
+
+            assertEquals(
+                    ResponseStatus.SUCCESS,
+                    response.getStatus(),
+                    response.getMessage()
+            );
+
+            LoginResult result =
+                    (LoginResult) response.getPayload();
+
+            assertNotNull(result.sessionToken());
+
+            return result.sessionToken();
+        }
+
+        @Override
+        public void close() throws Exception {
+            try {
+                if (!clientSocket.isClosed()
+                        && handlerThread.isAlive()) {
+                    send(
+                            new Request(
+                                    RequestType.DISCONNECT,
+                                    null,
+                                    null
+                            )
+                    );
+                }
+            } finally {
+                clientSocket.close();
+                handlerThread.join(3000);
+
+                if (handlerThread.isAlive()) {
+                    handlerThread.interrupt();
+                }
+            }
+        }
+    }
+}

@@ -9,6 +9,18 @@ import by.bsuir.computersales.server.security.SessionManager;
 import by.bsuir.computersales.server.service.AuthService;
 import by.bsuir.computersales.server.dao.ProductDaoImpl;
 import by.bsuir.computersales.server.dao.ProductDao;
+import by.bsuir.computersales.server.dao.UserDao;
+import by.bsuir.computersales.server.dao.SaleDao;
+import by.bsuir.computersales.server.dao.SaleDaoImpl;
+import by.bsuir.computersales.server.dao.InstallmentApplicationDao;
+import by.bsuir.computersales.server.dao.InstallmentApplicationDaoImpl;
+import by.bsuir.computersales.server.dao.PaymentDao;
+import by.bsuir.computersales.server.dao.PaymentDaoImpl;
+import by.bsuir.computersales.server.dao.PaymentScheduleDao;
+import by.bsuir.computersales.server.dao.PaymentScheduleDaoImpl;
+import by.bsuir.computersales.server.service.SaleService;
+import by.bsuir.computersales.server.service.InstallmentService;
+import by.bsuir.computersales.server.service.PaymentService;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -34,6 +46,10 @@ public class ServerMain {
     private final ExecutorService clientPool;
     private final AuthService authService;
     private final ProductDao productDao;
+    private final UserDao userDao;
+    private final SaleService saleService;
+    private final InstallmentService installmentService;
+    private final PaymentService paymentService;
 
     private ServerSocket serverSocket;
     private volatile boolean running;
@@ -55,29 +71,63 @@ public class ServerMain {
         // Создаём менеджер подключений к базе данных.
         this.databaseManager = new DatabaseManager(config);
 
-        // Создаём DAO для работы с пользователями.
-        UserDaoImpl userDao = new UserDaoImpl(databaseManager);
+        // DAO пользователей.
+        this.userDao = new UserDaoImpl(databaseManager);
 
-        // Создаём DAO для работы с каталогом товаров.
-        // Создаём DAO для работы с каталогом товаров.
+// DAO товаров.
         this.productDao = new ProductDaoImpl(databaseManager);
 
-        // Создаём средство проверки паролей.
+// DAO продаж.
+        SaleDao saleDao = new SaleDaoImpl(databaseManager);
+
+// DAO заявок на рассрочку.
+        InstallmentApplicationDao applicationDao =
+                new InstallmentApplicationDaoImpl(databaseManager);
+
+// DAO платежей.
+        PaymentDao paymentDao =
+                new PaymentDaoImpl(databaseManager);
+
+// DAO графика платежей.
+        PaymentScheduleDao paymentScheduleDao =
+                new PaymentScheduleDaoImpl(databaseManager);
+
+// Сервис авторизации.
         PasswordHasher passwordHasher = new PasswordHasher();
 
-        // Создаём менеджер пользовательских сессий.
         SessionManager sessionManager = new SessionManager(
                 config.getSessionTimeoutSeconds()
         );
 
-        // Создаём сервис авторизации.
         this.authService = new AuthService(
                 userDao,
                 passwordHasher,
                 sessionManager
         );
 
-        // Создаём пул потоков для обработки клиентов.
+// Сервис продаж.
+        this.saleService = new SaleService(saleDao);
+
+// Сервис рассрочки.
+        this.installmentService = new InstallmentService(
+                applicationDao,
+                paymentScheduleDao,
+                paymentDao,
+                saleDao,
+                config,
+                databaseManager
+        );
+
+// Сервис платежей.
+        this.paymentService = new PaymentService(
+                paymentDao,
+                paymentScheduleDao,
+                applicationDao,
+                saleDao,
+                databaseManager
+        );
+
+// Пул потоков.
         this.clientPool = Executors.newFixedThreadPool(
                 config.getThreadPoolSize()
         );
@@ -129,7 +179,11 @@ public class ServerMain {
                         new ClientHandler(
                                 clientSocket,
                                 authService,
-                                productDao
+                                productDao,
+                                userDao,
+                                saleService,
+                                installmentService,
+                                paymentService
                         )
                 );
             }

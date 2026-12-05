@@ -16,6 +16,8 @@ import by.bsuir.computersales.server.dao.SaleDao;
 import by.bsuir.computersales.server.database.DatabaseManager;
 import by.bsuir.computersales.server.exception.BusinessRuleException;
 import by.bsuir.computersales.server.exception.ValidationException;
+import by.bsuir.computersales.common.model.PaymentType;
+import by.bsuir.computersales.common.model.SaleStatus;
 
 import java.math.BigDecimal;
 import java.sql.Connection;
@@ -769,5 +771,253 @@ public class InstallmentService {
         }
 
         return errors;
+    }
+    /**
+     * Создаёт новую заявку на рассрочку для продажи.
+     *
+     * @param saleId идентификатор продажи
+     * @param termMonths срок рассрочки в месяцах
+     * @param downPaymentAmount сумма первоначального взноса
+     * @return идентификатор созданной заявки
+     */
+    public Long createApplication(
+            Long saleId,
+            int termMonths,
+            BigDecimal downPaymentAmount
+    ) {
+        if (saleId == null || saleId <= 0) {
+            throw new ValidationException(
+                    "Идентификатор продажи должен быть положительным"
+            );
+        }
+
+        if (termMonths < serverConfig.getMinInstallmentTerm()
+                || termMonths > serverConfig.getMaxInstallmentTerm()) {
+            throw new ValidationException(
+                    "Срок рассрочки должен составлять от "
+                            + serverConfig.getMinInstallmentTerm()
+                            + " до "
+                            + serverConfig.getMaxInstallmentTerm()
+                            + " месяцев"
+            );
+        }
+
+        if (downPaymentAmount == null
+                || downPaymentAmount.compareTo(BigDecimal.ZERO) < 0) {
+            throw new ValidationException(
+                    "Первоначальный взнос не может быть отрицательным"
+            );
+        }
+
+        Sale sale = saleDao.findById(saleId)
+                .orElseThrow(() -> new ValidationException(
+                        "Продажа с идентификатором "
+                                + saleId + " не найдена"
+                ));
+
+        if (sale.getPaymentType() != PaymentType.INSTALLMENT) {
+            throw new BusinessRuleException(
+                    "Заявку на рассрочку можно создать только "
+                            + "для продажи с оплатой в рассрочку"
+            );
+        }
+
+        if (sale.getStatus() != SaleStatus.REGISTERED) {
+            throw new BusinessRuleException(
+                    "Заявку на рассрочку можно создать только "
+                            + "для зарегистрированной продажи"
+            );
+        }
+
+        if (sale.getTotalAmount() == null
+                || downPaymentAmount.compareTo(sale.getTotalAmount()) >= 0) {
+            throw new ValidationException(
+                    "Первоначальный взнос должен быть меньше стоимости продажи"
+            );
+        }
+
+        if (applicationDao.findBySaleId(saleId).isPresent()) {
+            throw new BusinessRuleException(
+                    "Для этой продажи уже существует заявка на рассрочку"
+            );
+        }
+
+        InstallmentApplication application =
+                new InstallmentApplication(
+                        null,
+                        sale,
+                        null,
+                        LocalDateTime.now(),
+                        null,
+                        termMonths,
+                        downPaymentAmount,
+                        BigDecimal.ZERO,
+                        InstallmentApplicationStatus.CREATED,
+                        null
+                );
+
+        return applicationDao.create(application);
+    }
+
+    /**
+     * Возвращает все заявки на рассрочку.
+     *
+     * @return список заявок
+     */
+    public List<InstallmentApplication> findAllApplications() {
+        return applicationDao.findAll();
+    }
+
+    /**
+     * Ищет заявку по идентификатору.
+     *
+     * @param applicationId идентификатор заявки
+     * @return найденная заявка или Optional.empty()
+     */
+    public Optional<InstallmentApplication> findApplicationById(
+            Long applicationId
+    ) {
+        if (applicationId == null || applicationId <= 0) {
+            throw new ValidationException(
+                    "Идентификатор заявки должен быть положительным"
+            );
+        }
+
+        return applicationDao.findById(applicationId);
+    }
+
+    /**
+     * Возвращает график платежей по заявке.
+     *
+     * @param applicationId идентификатор заявки
+     * @return график платежей
+     */
+    public List<PaymentScheduleItem> getPaymentSchedule(
+            Long applicationId
+    ) {
+        if (applicationId == null || applicationId <= 0) {
+            throw new ValidationException(
+                    "Идентификатор заявки должен быть положительным"
+            );
+        }
+
+        if (applicationDao.findById(applicationId).isEmpty()) {
+            throw new ValidationException(
+                    "Заявка с идентификатором "
+                            + applicationId + " не найдена"
+            );
+        }
+
+        return paymentScheduleDao.findByApplicationId(applicationId);
+    }
+
+    /**
+     * Рассматривает заявку на рассрочку.
+     *
+     * Утверждение выполняется существующим транзакционным методом
+     * approveApplication. Отклонение и возврат сохраняются через DAO.
+     *
+     * @param applicationId идентификатор заявки
+     * @param decisionStatus принятое решение
+     * @param decisionReason причина решения
+     * @param reviewer сотрудник, рассматривающий заявку
+     * @return обновлённая заявка
+     */
+    public InstallmentApplication reviewApplication(
+            Long applicationId,
+            InstallmentApplicationStatus decisionStatus,
+            String decisionReason,
+            User reviewer
+    ) {
+        if (applicationId == null || applicationId <= 0) {
+            throw new ValidationException(
+                    "Идентификатор заявки должен быть положительным"
+            );
+        }
+
+        validateReviewerForReview(reviewer);
+
+        if (decisionStatus == null
+                || (decisionStatus != InstallmentApplicationStatus.APPROVED
+                && decisionStatus != InstallmentApplicationStatus.REJECTED
+                && decisionStatus != InstallmentApplicationStatus.RETURNED)) {
+            throw new ValidationException(
+                    "Недопустимое решение по заявке"
+            );
+        }
+
+        if ((decisionStatus == InstallmentApplicationStatus.REJECTED
+                || decisionStatus == InstallmentApplicationStatus.RETURNED)
+                && (decisionReason == null || decisionReason.isBlank())) {
+            throw new ValidationException(
+                    "Для отклонения или возврата заявки необходимо указать причину"
+            );
+        }
+
+        InstallmentApplication application =
+                applicationDao.findById(applicationId)
+                        .orElseThrow(() -> new ValidationException(
+                                "Заявка с идентификатором "
+                                        + applicationId + " не найдена"
+                        ));
+
+        InstallmentApplicationStatus currentStatus =
+                application.getStatus();
+
+        if (currentStatus != InstallmentApplicationStatus.CREATED
+                && currentStatus != InstallmentApplicationStatus.ON_REVIEW) {
+            throw new BusinessRuleException(
+                    "Рассматривать можно только созданные заявки "
+                            + "или заявки, находящиеся на рассмотрении"
+            );
+        }
+
+        if (decisionStatus == InstallmentApplicationStatus.APPROVED) {
+            approveApplication(applicationId, reviewer);
+
+            return applicationDao.findById(applicationId)
+                    .orElseThrow(() -> new ValidationException(
+                            "Не удалось получить утверждённую заявку"
+                    ));
+        }
+
+        application.setReviewer(reviewer);
+        application.setDecisionDate(LocalDateTime.now());
+        application.setDecisionReason(decisionReason.trim());
+        application.setStatus(decisionStatus);
+
+        applicationDao.update(application);
+
+        return application;
+    }
+
+    /**
+     * Проверяет права сотрудника на рассмотрение заявки.
+     *
+     * @param reviewer рассматривающий сотрудник
+     */
+    private void validateReviewerForReview(User reviewer) {
+        if (reviewer == null
+                || reviewer.getUserId() == null
+                || reviewer.getUserId() <= 0) {
+            throw new ValidationException(
+                    "Необходимо указать сотрудника, рассматривающего заявку"
+            );
+        }
+
+        if (!reviewer.isActive()) {
+            throw new BusinessRuleException(
+                    "Неактивный сотрудник не может рассматривать заявки"
+            );
+        }
+
+        if (reviewer.getRole() == null
+                || (reviewer.getRole().getRoleType() != RoleType.ADMIN
+                && reviewer.getRole().getRoleType()
+                != RoleType.INSTALLMENT_SPECIALIST)) {
+            throw new BusinessRuleException(
+                    "Недостаточно прав для рассмотрения заявки на рассрочку"
+            );
+        }
     }
 }
