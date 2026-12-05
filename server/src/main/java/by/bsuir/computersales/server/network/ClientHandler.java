@@ -35,7 +35,7 @@ import by.bsuir.computersales.common.model.RoleType;
 import by.bsuir.computersales.common.model.User;
 import by.bsuir.computersales.server.exception.BusinessRuleException;
 import by.bsuir.computersales.server.exception.ValidationException;
-
+import by.bsuir.computersales.server.security.AccessPolicy;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.time.LocalDateTime;
@@ -375,47 +375,50 @@ public class ClientHandler implements Runnable {
             );
         }
 
-        return switch (request.getType()) {
-            case GET_PRODUCTS -> processGetProducts(request);
-            case GET_PRODUCT_BY_ID -> processGetProductById(request);
+        // Повторно загружаем сотрудника из БД при каждом запросе.
+        User authenticatedUser = getAuthenticatedUser(authenticatedUserId);
 
-            case GET_SALES -> processGetSales(request);
-            case GET_SALE_BY_ID -> processGetSaleById(request);
+        RoleType roleType = authenticatedUser.getRole() == null
+                ? null
+                : authenticatedUser.getRole().getRoleType();
 
-            case CREATE_SALE -> processCreateSale(
-                    request,
-                    authenticatedUserId
+        // Проверяем права централизованно.
+        if (!AccessPolicy.isAllowed(request.getType(), roleType)) {
+            return Response.error(
+                    request.getRequestId(),
+                    ErrorCode.ACCESS_DENIED,
+                    "Недостаточно прав для выполнения операции."
             );
+        }
+
+        return switch (request.getType()) {
+            case GET_PRODUCTS ->
+                    processGetProducts(request);
+            case GET_PRODUCT_BY_ID ->
+                    processGetProductById(request);
+
+            case GET_SALES ->
+                    processGetSales(request, authenticatedUser);
+            case GET_SALE_BY_ID ->
+                    processGetSaleById(request, authenticatedUser);
+            case CREATE_SALE ->
+                    processCreateSale(request, authenticatedUser.getUserId());
 
             case CREATE_INSTALLMENT_APPLICATION ->
-                    processCreateInstallmentApplication(
-                            request,
-                            authenticatedUserId
-                    );
-
+                    processCreateInstallmentApplication(request, authenticatedUser.getUserId());
             case GET_INSTALLMENT_APPLICATIONS ->
-                    processGetInstallmentApplications(request);
-
+                    processGetInstallmentApplications(request, authenticatedUser);
             case GET_INSTALLMENT_APPLICATION_BY_ID ->
-                    processGetInstallmentApplicationById(request);
-
+                    processGetInstallmentApplicationById(request, authenticatedUser);
             case REVIEW_APPLICATION ->
-                    processReviewApplication(
-                            request,
-                            authenticatedUserId
-                    );
+                    processReviewApplication(request, authenticatedUser.getUserId());
 
             case GET_PAYMENT_SCHEDULE ->
-                    processGetPaymentSchedule(request);
-
+                    processGetPaymentSchedule(request, authenticatedUser);
             case REGISTER_PAYMENT ->
-                    processRegisterPayment(
-                            request,
-                            authenticatedUserId
-                    );
-
+                    processRegisterPayment(request, authenticatedUser.getUserId());
             case GET_PAYMENTS ->
-                    processGetPayments(request);
+                    processGetPayments(request, authenticatedUser);
 
             default -> Response.error(
                     request.getRequestId(),
@@ -427,8 +430,11 @@ public class ClientHandler implements Runnable {
     /**
      * Возвращает список всех продаж.
      */
-    private Response processGetSales(Request request) {
-        if (saleService == null) {
+    private Response processGetSales(
+            Request request,
+            User authenticatedUser
+    ) {
+        if (saleService == null || installmentService == null) {
             return Response.error(
                     request.getRequestId(),
                     ErrorCode.INTERNAL,
@@ -436,7 +442,7 @@ public class ClientHandler implements Runnable {
             );
         }
 
-        List<Sale> sales = saleService.findAll();
+        List<Sale> sales = findAccessibleSales(authenticatedUser);
 
         return Response.success(
                 request.getRequestId(),
@@ -445,11 +451,11 @@ public class ClientHandler implements Runnable {
         );
     }
 
-    /**
-     * Возвращает продажу по идентификатору.
-     */
-    private Response processGetSaleById(Request request) {
-        if (saleService == null) {
+    private Response processGetSaleById(
+            Request request,
+            User authenticatedUser
+    ) {
+        if (saleService == null || installmentService == null) {
             return Response.error(
                     request.getRequestId(),
                     ErrorCode.INTERNAL,
@@ -457,9 +463,8 @@ public class ClientHandler implements Runnable {
             );
         }
 
-        Object payload = request.getPayload();
-
-        if (!(payload instanceof Long saleId) || saleId <= 0) {
+        if (!(request.getPayload() instanceof Long saleId)
+                || saleId <= 0) {
             return Response.error(
                     request.getRequestId(),
                     ErrorCode.VALIDATION,
@@ -467,17 +472,31 @@ public class ClientHandler implements Runnable {
             );
         }
 
-        return saleService.findById(saleId)
-                .map(sale -> Response.success(
-                        request.getRequestId(),
-                        "Продажа успешно найдена.",
-                        sale
-                ))
-                .orElseGet(() -> Response.error(
-                        request.getRequestId(),
-                        ErrorCode.BUSINESS_RULE,
-                        "Продажа с указанным идентификатором не найдена."
-                ));
+        Optional<Sale> optionalSale = saleService.findById(saleId);
+
+        if (optionalSale.isEmpty()) {
+            return Response.error(
+                    request.getRequestId(),
+                    ErrorCode.BUSINESS_RULE,
+                    "Продажа с указанным идентификатором не найдена."
+            );
+        }
+
+        Sale sale = optionalSale.get();
+
+        if (!canAccessSale(sale, authenticatedUser)) {
+            return Response.error(
+                    request.getRequestId(),
+                    ErrorCode.ACCESS_DENIED,
+                    "Нет доступа к указанной продаже."
+            );
+        }
+
+        return Response.success(
+                request.getRequestId(),
+                "Продажа успешно найдена.",
+                sale
+        );
     }
 
     /**
@@ -524,7 +543,9 @@ public class ClientHandler implements Runnable {
             Request request,
             Long authenticatedUserId
     ) {
-        if (installmentService == null || userDao == null) {
+        if (installmentService == null
+                || saleService == null
+                || userDao == null) {
             return Response.error(
                     request.getRequestId(),
                     ErrorCode.INTERNAL,
@@ -545,7 +566,6 @@ public class ClientHandler implements Runnable {
 
         if (!hasRole(
                 operator,
-                RoleType.ADMIN,
                 RoleType.SALES_MANAGER
         )) {
             return Response.error(
@@ -554,7 +574,24 @@ public class ClientHandler implements Runnable {
                     "Недостаточно прав для создания заявки."
             );
         }
+        Optional<Sale> optionalSale =
+                saleService.findById(data.saleId());
 
+        if (optionalSale.isEmpty()) {
+            return Response.error(
+                    request.getRequestId(),
+                    ErrorCode.NOT_FOUND,
+                    "Продажа не найдена."
+            );
+        }
+
+        if (!canAccessSale(optionalSale.get(), operator)) {
+            return Response.error(
+                    request.getRequestId(),
+                    ErrorCode.ACCESS_DENIED,
+                    "Нельзя создать заявку по чужой продаже."
+            );
+        }
         Long applicationId = installmentService.createApplication(
                 data.saleId(),
                 data.termMonths(),
@@ -572,7 +609,8 @@ public class ClientHandler implements Runnable {
      * Возвращает все заявки на рассрочку.
      */
     private Response processGetInstallmentApplications(
-            Request request
+            Request request,
+            User authenticatedUser
     ) {
         if (installmentService == null) {
             return Response.error(
@@ -585,6 +623,20 @@ public class ClientHandler implements Runnable {
         List<InstallmentApplication> applications =
                 installmentService.findAllApplications();
 
+        if (hasRole(authenticatedUser, RoleType.SALES_MANAGER)) {
+            Long userId = authenticatedUser.getUserId();
+
+            applications = applications.stream()
+                    .filter(application ->
+                            application.getSale() != null
+                                    && application.getSale().getUser() != null
+                                    && userId.equals(
+                                    application.getSale().getUser().getUserId()
+                            )
+                    )
+                    .toList();
+        }
+
         return Response.success(
                 request.getRequestId(),
                 "Список заявок успешно получен.",
@@ -592,11 +644,9 @@ public class ClientHandler implements Runnable {
         );
     }
 
-    /**
-     * Возвращает заявку по идентификатору.
-     */
     private Response processGetInstallmentApplicationById(
-            Request request
+            Request request,
+            User authenticatedUser
     ) {
         if (installmentService == null) {
             return Response.error(
@@ -615,19 +665,33 @@ public class ClientHandler implements Runnable {
             );
         }
 
-        return installmentService.findApplicationById(applicationId)
-                .map(application -> Response.success(
-                        request.getRequestId(),
-                        "Заявка успешно найдена.",
-                        application
-                ))
-                .orElseGet(() -> Response.error(
-                        request.getRequestId(),
-                        ErrorCode.NOT_FOUND,
-                        "Заявка с указанным идентификатором не найдена."
-                ));
-    }
+        Optional<InstallmentApplication> optionalApplication =
+                installmentService.findApplicationById(applicationId);
 
+        if (optionalApplication.isEmpty()) {
+            return Response.error(
+                    request.getRequestId(),
+                    ErrorCode.NOT_FOUND,
+                    "Заявка с указанным идентификатором не найдена."
+            );
+        }
+
+        InstallmentApplication application = optionalApplication.get();
+
+        if (!canAccessApplication(application, authenticatedUser)) {
+            return Response.error(
+                    request.getRequestId(),
+                    ErrorCode.ACCESS_DENIED,
+                    "Нет доступа к указанной заявке."
+            );
+        }
+
+        return Response.success(
+                request.getRequestId(),
+                "Заявка успешно найдена.",
+                application
+        );
+    }
     /**
      * Рассматривает заявку от имени авторизованного специалиста.
      */
@@ -671,7 +735,10 @@ public class ClientHandler implements Runnable {
     /**
      * Возвращает график платежей по заявке.
      */
-    private Response processGetPaymentSchedule(Request request) {
+    private Response processGetPaymentSchedule(
+            Request request,
+            User authenticatedUser
+    ) {
         if (installmentService == null) {
             return Response.error(
                     request.getRequestId(),
@@ -686,6 +753,28 @@ public class ClientHandler implements Runnable {
                     request.getRequestId(),
                     ErrorCode.VALIDATION,
                     "Некорректный идентификатор заявки."
+            );
+        }
+
+        Optional<InstallmentApplication> optionalApplication =
+                installmentService.findApplicationById(applicationId);
+
+        if (optionalApplication.isEmpty()) {
+            return Response.error(
+                    request.getRequestId(),
+                    ErrorCode.NOT_FOUND,
+                    "Заявка не найдена."
+            );
+        }
+
+        if (!canAccessApplication(
+                optionalApplication.get(),
+                authenticatedUser
+        )) {
+            return Response.error(
+                    request.getRequestId(),
+                    ErrorCode.ACCESS_DENIED,
+                    "Нет доступа к графику платежей."
             );
         }
 
@@ -731,7 +820,13 @@ public class ClientHandler implements Runnable {
                 .orElseThrow(() -> new ValidationException(
                         "Продажа не найдена."
                 ));
-
+        if (!canAccessSale(sale, operator)) {
+            return Response.error(
+                    request.getRequestId(),
+                    ErrorCode.ACCESS_DENIED,
+                    "Нельзя регистрировать платежи по чужой продаже."
+            );
+        }
         Payment payment;
 
         if (data.paymentPurpose() == PaymentPurpose.INSTALLMENT_PAYMENT) {
@@ -741,7 +836,17 @@ public class ClientHandler implements Runnable {
                     ).orElseThrow(() -> new ValidationException(
                             "Заявка на рассрочку не найдена."
                     ));
-
+            if (application.getSale() == null
+                    || !sale.getSaleId().equals(
+                    application.getSale().getSaleId()
+            )
+                    || !canAccessApplication(application, operator)) {
+                return Response.error(
+                        request.getRequestId(),
+                        ErrorCode.ACCESS_DENIED,
+                        "Заявка не относится к доступной продаже."
+                );
+            }
             payment = new Payment(
                     null,
                     sale,
@@ -790,8 +895,13 @@ public class ClientHandler implements Runnable {
     /**
      * Возвращает все платежи либо платежи конкретной продажи/заявки.
      */
-    private Response processGetPayments(Request request) {
-        if (paymentService == null) {
+    private Response processGetPayments(
+            Request request,
+            User authenticatedUser
+    ) {
+        if (paymentService == null
+                || saleService == null
+                || installmentService == null) {
             return Response.error(
                     request.getRequestId(),
                     ErrorCode.INTERNAL,
@@ -800,26 +910,76 @@ public class ClientHandler implements Runnable {
         }
 
         Object payload = request.getPayload();
-
-        List<Payment> payments;
+        List<Payment> payments = new ArrayList<>();
 
         if (payload == null) {
-            payments = paymentService.findAllPayments();
+            for (Sale sale : findAccessibleSales(authenticatedUser)) {
+                payments.addAll(
+                        paymentService.findPaymentsBySaleId(sale.getSaleId())
+                );
+            }
 
         } else if (payload instanceof GetPaymentsData data) {
 
             if (data.saleId() != null) {
-                payments = paymentService.findPaymentsBySaleId(
-                        data.saleId()
-                );
+                Optional<Sale> optionalSale =
+                        saleService.findById(data.saleId());
+
+                if (optionalSale.isEmpty()) {
+                    return Response.error(
+                            request.getRequestId(),
+                            ErrorCode.NOT_FOUND,
+                            "Продажа не найдена."
+                    );
+                }
+
+                Sale sale = optionalSale.get();
+
+                if (!canAccessSale(sale, authenticatedUser)) {
+                    return Response.error(
+                            request.getRequestId(),
+                            ErrorCode.ACCESS_DENIED,
+                            "Нет доступа к платежам этой продажи."
+                    );
+                }
+
+                payments = paymentService.findPaymentsBySaleId(data.saleId());
 
             } else if (data.applicationId() != null) {
-                payments = paymentService.findPaymentsByApplicationId(
-                        data.applicationId()
+                Optional<InstallmentApplication> optionalApplication =
+                        installmentService.findApplicationById(
+                                data.applicationId()
+                        );
+
+                if (optionalApplication.isEmpty()) {
+                    return Response.error(
+                            request.getRequestId(),
+                            ErrorCode.NOT_FOUND,
+                            "Заявка не найдена."
+                    );
+                }
+
+                InstallmentApplication application =
+                        optionalApplication.get();
+
+                if (!canAccessApplication(application, authenticatedUser)) {
+                    return Response.error(
+                            request.getRequestId(),
+                            ErrorCode.ACCESS_DENIED,
+                            "Нет доступа к платежам этой заявки."
+                    );
+                }
+
+                payments = paymentService.findPaymentsBySaleId(
+                        application.getSale().getSaleId()
                 );
 
             } else {
-                payments = paymentService.findAllPayments();
+                for (Sale sale : findAccessibleSales(authenticatedUser)) {
+                    payments.addAll(
+                            paymentService.findPaymentsBySaleId(sale.getSaleId())
+                    );
+                }
             }
 
         } else {
@@ -836,7 +996,78 @@ public class ClientHandler implements Runnable {
                 (java.io.Serializable) new ArrayList<>(payments)
         );
     }
+    /**
+     * Возвращает продажи, доступные сотруднику.
+     *
+     * Менеджер получает собственные продажи.
+     * Специалист получает продажи, по которым существуют заявки.
+     */
+    private List<Sale> findAccessibleSales(User user) {
+        if (saleService == null || installmentService == null) {
+            return List.of();
+        }
 
+        if (hasRole(user, RoleType.SALES_MANAGER)) {
+            return saleService.findByUserId(user.getUserId());
+        }
+
+        if (hasRole(user, RoleType.INSTALLMENT_SPECIALIST)) {
+            List<Sale> sales = new ArrayList<>();
+
+            for (InstallmentApplication application
+                    : installmentService.findAllApplications()) {
+
+                Sale sale = application.getSale();
+
+                if (sale == null || sale.getSaleId() == null) {
+                    continue;
+                }
+
+                boolean alreadyAdded = sales.stream()
+                        .anyMatch(existing ->
+                                sale.getSaleId().equals(existing.getSaleId())
+                        );
+
+                if (!alreadyAdded) {
+                    sales.add(sale);
+                }
+            }
+
+            return sales;
+        }
+
+        return List.of();
+    }
+
+    /**
+     * Проверяет доступ сотрудника к продаже.
+     */
+    private boolean canAccessSale(Sale sale, User user) {
+        if (sale == null || sale.getSaleId() == null || user == null) {
+            return false;
+        }
+
+        return findAccessibleSales(user).stream()
+                .anyMatch(accessibleSale ->
+                        sale.getSaleId().equals(accessibleSale.getSaleId())
+                );
+    }
+
+    /**
+     * Проверяет доступ сотрудника к заявке.
+     */
+    private boolean canAccessApplication(
+            InstallmentApplication application,
+            User user
+    ) {
+        if (application == null
+                || application.getSale() == null
+                || user == null) {
+            return false;
+        }
+
+        return canAccessSale(application.getSale(), user);
+    }
     /**
      * Получает сотрудника из базы по идентификатору серверной сессии.
      */

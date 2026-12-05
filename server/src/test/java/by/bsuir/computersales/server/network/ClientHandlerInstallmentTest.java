@@ -37,8 +37,9 @@ class ClientHandlerInstallmentTest {
 
     private static DatabaseManager databaseManager;
 
-    private static final Long SALE_ID = 3L;
-
+    private static final Long SALE_ID = 4L;
+    private static final BigDecimal DOWN_PAYMENT_AMOUNT =
+            new BigDecimal("20.00");
     private static final User ADMIN = new User(
             1L,
             "admin_test",
@@ -54,7 +55,17 @@ class ClientHandlerInstallmentTest {
             true,
             LocalDateTime.now()
     );
-
+    private static final User SPECIALIST = new User(
+            3L,
+            "specialist_test",
+            new Role(
+                    3L,
+                    RoleType.INSTALLMENT_SPECIALIST,
+                    "Специалист по рассрочке"
+            ),
+            true,
+            LocalDateTime.now()
+    );
     private final PasswordHasher passwordHasher = new PasswordHasher();
 
     private UserDao userDao;
@@ -69,7 +80,8 @@ class ClientHandlerInstallmentTest {
 
     private String referenceNumber;
     private Long applicationId;
-
+    private String originalDocumentReference;
+    private boolean documentReferenceCaptured;
     @BeforeAll
     static void setUpDatabase() {
         databaseManager =
@@ -119,14 +131,90 @@ class ClientHandlerInstallmentTest {
         Sale sale = saleDao.findById(SALE_ID)
                 .orElseThrow(() ->
                         new IllegalStateException(
-                                "Тестовая продажа № 3 не найдена"
+                                "Тестовая продажа № 4 не найдена"
                         )
                 );
 
         assertEquals(PaymentType.INSTALLMENT, sale.getPaymentType());
         assertEquals(SaleStatus.REGISTERED, sale.getStatus());
+        prepareCustomerDocumentReference();
     }
+    private void prepareCustomerDocumentReference() throws Exception {
+        try (Connection connection = databaseManager.getConnection()) {
 
+            try (PreparedStatement statement = connection.prepareStatement(
+                    """
+                    SELECT c.document_reference
+                    FROM customers c
+                    JOIN sales s ON s.customer_id = c.customer_id
+                    WHERE s.sale_id = ?
+                    """
+            )) {
+                statement.setLong(1, SALE_ID);
+
+                try (var resultSet = statement.executeQuery()) {
+                    if (!resultSet.next()) {
+                        throw new IllegalStateException(
+                                "Покупатель тестовой продажи не найден"
+                        );
+                    }
+
+                    originalDocumentReference =
+                            resultSet.getString("document_reference");
+
+                    documentReferenceCaptured = true;
+                }
+            }
+
+            try (PreparedStatement statement = connection.prepareStatement(
+                    """
+                    UPDATE customers
+                    SET document_reference = ?
+                    WHERE customer_id = (
+                        SELECT customer_id
+                        FROM sales
+                        WHERE sale_id = ?
+                    )
+                    """
+            )) {
+                statement.setString(1, "TEST-DOCUMENT-4");
+                statement.setLong(2, SALE_ID);
+                statement.executeUpdate();
+            }
+        }
+    }
+    private void restoreCustomerDocumentReference(
+            Connection connection
+    ) throws Exception {
+
+        if (!documentReferenceCaptured) {
+            return;
+        }
+
+        try (PreparedStatement statement = connection.prepareStatement(
+                """
+                UPDATE customers
+                SET document_reference = ?
+                WHERE customer_id = (
+                    SELECT customer_id
+                    FROM sales
+                    WHERE sale_id = ?
+                )
+                """
+        )) {
+            if (originalDocumentReference == null) {
+                statement.setNull(1, java.sql.Types.VARCHAR);
+            } else {
+                statement.setString(1, originalDocumentReference);
+            }
+
+            statement.setLong(2, SALE_ID);
+            statement.executeUpdate();
+        }
+
+        documentReferenceCaptured = false;
+        originalDocumentReference = null;
+    }
     @AfterEach
     void cleanUp() throws Exception {
         if (databaseManager == null) {
@@ -134,6 +222,7 @@ class ClientHandlerInstallmentTest {
         }
 
         try (Connection connection = databaseManager.getConnection()) {
+            restoreCustomerDocumentReference(connection);
 
             if (referenceNumber != null) {
                 try (PreparedStatement statement =
@@ -206,7 +295,7 @@ class ClientHandlerInstallmentTest {
                             new CreateInstallmentApplicationData(
                                     SALE_ID,
                                     3,
-                                    new BigDecimal("300.00")
+                                    DOWN_PAYMENT_AMOUNT
                             )
                     )
             );
@@ -271,14 +360,14 @@ class ClientHandlerInstallmentTest {
             );
 
             // 5. Авторизация администратора.
-            String adminToken =
-                    connection.login("admin_test");
+            String specialistToken =
+                    connection.login("specialist_test");
 
             // 6. Утверждение заявки.
             Response reviewResponse = connection.send(
                     new Request(
                             RequestType.REVIEW_APPLICATION,
-                            adminToken,
+                            specialistToken,
                             new ReviewApplicationData(
                                     applicationId,
                                     InstallmentApplicationStatus.APPROVED,
@@ -332,7 +421,7 @@ class ClientHandlerInstallmentTest {
                                     applicationId,
                                     null,
                                     LocalDateTime.now(),
-                                    new BigDecimal("300.00"),
+                                    DOWN_PAYMENT_AMOUNT,
                                     PaymentMethod.CASH,
                                     PaymentPurpose.DOWN_PAYMENT,
                                     referenceNumber
@@ -394,7 +483,7 @@ class ClientHandlerInstallmentTest {
         return new UserDao() {
             @Override
             public List<User> findAll() {
-                return List.of(ADMIN, MANAGER);
+                return List.of(ADMIN, MANAGER, SPECIALIST);
             }
 
             @Override
@@ -406,7 +495,9 @@ class ClientHandlerInstallmentTest {
                 if (MANAGER.getUserId().equals(userId)) {
                     return Optional.of(MANAGER);
                 }
-
+                if (SPECIALIST.getUserId().equals(userId)) {
+                    return Optional.of(SPECIALIST);
+                }
                 return Optional.empty();
             }
 
@@ -433,7 +524,9 @@ class ClientHandlerInstallmentTest {
                 if (MANAGER.getLogin().equals(login)) {
                     return Optional.of(MANAGER);
                 }
-
+                if (SPECIALIST.getLogin().equals(login)) {
+                    return Optional.of(SPECIALIST);
+                }
                 return Optional.empty();
             }
         };

@@ -22,7 +22,17 @@ import by.bsuir.computersales.server.security.SessionManager;
 import by.bsuir.computersales.server.service.AuthService;
 import by.bsuir.computersales.server.service.SaleService;
 import org.junit.jupiter.api.Test;
+import by.bsuir.computersales.common.model.InstallmentApplication;
+import by.bsuir.computersales.common.model.InstallmentApplicationStatus;
+import by.bsuir.computersales.common.model.Payment;
+import by.bsuir.computersales.common.model.PaymentScheduleItem;
+import by.bsuir.computersales.server.config.ServerConfig;
+import by.bsuir.computersales.server.dao.InstallmentApplicationDao;
+import by.bsuir.computersales.server.dao.PaymentDao;
+import by.bsuir.computersales.server.dao.PaymentScheduleDao;
+import by.bsuir.computersales.server.service.InstallmentService;
 
+import java.nio.file.Path;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.net.ServerSocket;
@@ -119,7 +129,123 @@ class ClientHandlerSaleTest {
             );
         }
     }
+    private InstallmentService createInstallmentService(
+            SaleDao saleDao
+    ) {
+        InstallmentApplicationDao applicationDao =
+                new InstallmentApplicationDao() {
+                    @Override
+                    public List<InstallmentApplication> findAll() {
+                        return List.of();
+                    }
 
+                    @Override
+                    public Optional<InstallmentApplication> findById(
+                            Long applicationId
+                    ) {
+                        return Optional.empty();
+                    }
+
+                    @Override
+                    public Optional<InstallmentApplication> findBySaleId(
+                            Long saleId
+                    ) {
+                        return Optional.empty();
+                    }
+
+                    @Override
+                    public List<InstallmentApplication> findByStatus(
+                            InstallmentApplicationStatus status
+                    ) {
+                        return List.of();
+                    }
+
+                    @Override
+                    public List<InstallmentApplication> findByReviewerId(
+                            Long reviewerId
+                    ) {
+                        return List.of();
+                    }
+
+                    @Override
+                    public Long create(
+                            InstallmentApplication application
+                    ) {
+                        throw new UnsupportedOperationException();
+                    }
+
+                    @Override
+                    public void update(
+                            InstallmentApplication application
+                    ) {
+                        throw new UnsupportedOperationException();
+                    }
+                };
+
+        PaymentScheduleDao paymentScheduleDao =
+                new PaymentScheduleDao() {
+                    @Override
+                    public List<PaymentScheduleItem> findByApplicationId(
+                            Long applicationId
+                    ) {
+                        return List.of();
+                    }
+
+                    @Override
+                    public void create(PaymentScheduleItem item) {
+                        throw new UnsupportedOperationException();
+                    }
+
+                    @Override
+                    public void createAll(
+                            List<PaymentScheduleItem> items
+                    ) {
+                        throw new UnsupportedOperationException();
+                    }
+
+                    @Override
+                    public void deleteByApplicationId(Long applicationId) {
+                        throw new UnsupportedOperationException();
+                    }
+                };
+
+        PaymentDao paymentDao = new PaymentDao() {
+            @Override
+            public List<Payment> findAll() {
+                return List.of();
+            }
+
+            @Override
+            public Optional<Payment> findById(Long paymentId) {
+                return Optional.empty();
+            }
+
+            @Override
+            public List<Payment> findBySaleId(Long saleId) {
+                return List.of();
+            }
+
+            @Override
+            public List<Payment> findByApplicationId(Long applicationId) {
+                return List.of();
+            }
+
+            @Override
+            public Long create(Payment payment) {
+                throw new UnsupportedOperationException();
+            }
+        };
+
+        return new InstallmentService(
+                applicationDao,
+                paymentScheduleDao,
+                paymentDao,
+                saleDao,
+                ServerConfig.load(
+                        Path.of("..", "server-test.properties")
+                )
+        );
+    }
     private TestConnection openConnection() throws Exception {
         return openConnection(new AtomicReference<>());
     }
@@ -133,8 +259,8 @@ class ClientHandlerSaleTest {
                 "test-user",
                 new Role(
                         1L,
-                        RoleType.ADMIN,
-                        "Администратор"
+                        RoleType.SALES_MANAGER,
+                        "Менеджер по продажам"
                 ),
                 true,
                 LocalDateTime.now()
@@ -237,7 +363,7 @@ class ClientHandlerSaleTest {
                 null,
                 userDao,
                 saleService,
-                null,
+                createInstallmentService(saleDao),
                 null
         );
 
