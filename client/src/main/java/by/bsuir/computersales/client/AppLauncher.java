@@ -6,19 +6,13 @@ import by.bsuir.computersales.client.service.ClientAuthService;
 import by.bsuir.computersales.client.view.LoginView;
 import by.bsuir.computersales.client.view.MainView;
 import by.bsuir.computersales.common.model.User;
-import by.bsuir.computersales.client.view.MainView;
-import by.bsuir.computersales.common.model.User;
-import javafx.application.Application;
 import javafx.scene.Scene;
-import javafx.scene.control.Label;
-import javafx.scene.layout.StackPane;
+import javafx.scene.control.Alert;
 import javafx.stage.Stage;
+import javafx.application.Application;
 
 /**
  * Главный класс клиентского приложения.
- *
- * Отвечает за запуск JavaFX, создание сервисов
- * и отображение окон приложения.
  */
 public class AppLauncher extends Application {
 
@@ -26,92 +20,84 @@ public class AppLauncher extends Application {
 
     @Override
     public void start(Stage primaryStage) {
-
-        // Создаём сервис взаимодействия с сервером.
         authService = new ClientAuthService();
 
-        // Создаём форму авторизации.
-        LoginView loginView = new LoginView();
+        showLoginScreen(primaryStage);
 
-        // Создаём сцену с формой входа.
-        Scene loginScene = new Scene(loginView, 900, 600);
-
-        // Создаём контроллер авторизации.
-        new LoginController(
-                loginView,
-                authService,
-                loginResult -> showMainScreen(primaryStage)
-        );
-
-        // Настраиваем главное окно.
         primaryStage.setTitle(
                 "Система учёта продаж компьютерной техники"
         );
 
-        primaryStage.setScene(loginScene);
-        primaryStage.setMinWidth(700);
-        primaryStage.setMinHeight(450);
+        primaryStage.setMinWidth(900);
+        primaryStage.setMinHeight(600);
 
-        // Закрываем сетевое соединение при закрытии приложения.
         primaryStage.setOnCloseRequest(event -> {
             if (authService != null) {
                 authService.close();
             }
         });
 
-        // Отображаем окно.
         primaryStage.show();
     }
 
     /**
-     * Отображает временный экран после успешной авторизации.
+     * Отображает форму авторизации.
      */
-    private void showMainScreen(Stage primaryStage) {
+    private void showLoginScreen(Stage primaryStage) {
+        LoginView loginView = new LoginView();
 
-        // Получаем данные авторизованного пользователя.
-        User currentUser = authService.getCurrentUser();
+        new LoginController(
+                loginView,
+                authService,
+                loginResult -> showMainScreen(primaryStage)
+        );
 
-        // Создаём главное окно.
-        MainView mainView = new MainView(currentUser);
-
-        // Настраиваем кнопку выхода.
-        mainView.getLogoutButton().setOnAction(event -> {
-
-            try {
-                // Завершаем пользовательскую сессию на сервере.
-                authService.logout();
-
-                // Возвращаем пользователя к форме авторизации.
-                LoginView loginView = new LoginView();
-
-                Scene loginScene = new Scene(loginView, 900, 600);
-
-                new LoginController(
-                        loginView,
-                        authService,
-                        loginResult -> showMainScreen(primaryStage)
-                );
-
-                primaryStage.setScene(loginScene);
-
-            } catch (Exception e) {
-
-                new javafx.scene.control.Alert(
-                        javafx.scene.control.Alert.AlertType.ERROR,
-                        "Не удалось завершить сессию: " + e.getMessage()
-                ).showAndWait();
-            }
-        });
-
-        // Отображаем главное окно.
-        Scene mainScene = new Scene(mainView, 900, 600);
-
-        primaryStage.setScene(mainScene);
+        primaryStage.setScene(
+                new Scene(loginView, 1000, 650)
+        );
     }
 
     /**
-     * Точка входа в клиентское приложение.
+     * Отображает главное окно после успешной авторизации.
      */
+    private void showMainScreen(Stage primaryStage) {
+        User currentUser = authService.getCurrentUser();
+
+        if (currentUser == null) {
+            showLoginScreen(primaryStage);
+            return;
+        }
+
+        MainView mainView = new MainView(
+                currentUser,
+                authService
+        );
+
+        mainView.getLogoutButton().setOnAction(event -> {
+            mainView.getLogoutButton().setDisable(true);
+
+            try {
+                authService.logout();
+                showLoginScreen(primaryStage);
+
+            } catch (Exception e) {
+                mainView.getLogoutButton().setDisable(false);
+
+                Alert alert = new Alert(Alert.AlertType.ERROR);
+                alert.setTitle("Ошибка выхода");
+                alert.setHeaderText(
+                        "Не удалось завершить пользовательскую сессию"
+                );
+                alert.setContentText(e.getMessage());
+                alert.showAndWait();
+            }
+        });
+
+        primaryStage.setScene(
+                new Scene(mainView, 1100, 700)
+        );
+    }
+
     public static void main(String[] args) {
         launch(args);
     }

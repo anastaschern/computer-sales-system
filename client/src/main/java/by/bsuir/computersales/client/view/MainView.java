@@ -1,83 +1,403 @@
-
 package by.bsuir.computersales.client.view;
 
+import by.bsuir.computersales.client.service.ClientAuthService;
+import by.bsuir.computersales.common.model.Product;
+import by.bsuir.computersales.common.model.ProductType;
 import by.bsuir.computersales.common.model.User;
+import by.bsuir.computersales.common.protocol.RequestType;
+import by.bsuir.computersales.common.protocol.Response;
+import by.bsuir.computersales.common.protocol.ResponseStatus;
+import javafx.collections.FXCollections;
+import javafx.collections.ObservableList;
+import javafx.collections.transformation.FilteredList;
+import javafx.concurrent.Task;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
+import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
+import javafx.scene.control.TableColumn;
+import javafx.scene.control.TableView;
+import javafx.scene.control.TextField;
 import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
+import javafx.beans.property.ReadOnlyStringWrapper;
+
+import java.io.Serializable;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 
 /**
- * Главное окно системы учёта продаж компьютерной техники.
+ * Главное окно системы.
  *
- * Отображает информацию об авторизованном пользователе
- * и предоставляет кнопку выхода из учётной записи.
+ * Отображает пользователя и доступный ему каталог товаров.
  */
 public class MainView extends BorderPane {
 
-    private final Label welcomeLabel;
-    private final Label roleLabel;
+    private final ClientAuthService authService;
+
+    private final TableView<Product> productTable;
+    private final ObservableList<Product> products;
+    private final FilteredList<Product> filteredProducts;
+
+    private final TextField searchField;
+    private final Button refreshButton;
     private final Button logoutButton;
+    private final Label statusLabel;
 
-    public MainView(User user) {
+    public MainView(User user, ClientAuthService authService) {
+        if (user == null) {
+            throw new IllegalArgumentException(
+                    "Пользователь не может быть null."
+            );
+        }
 
-        // Заголовок главного окна.
+        if (authService == null) {
+            throw new IllegalArgumentException(
+                    "Сервис авторизации не может быть null."
+            );
+        }
+
+        this.authService = authService;
+
+        products = FXCollections.observableArrayList();
+        filteredProducts = new FilteredList<>(products, product -> true);
+
+        productTable = new TableView<>();
+        searchField = new TextField();
+        refreshButton = new Button("Обновить");
+        logoutButton = new Button("Выйти из системы");
+        statusLabel = new Label("Загрузка каталога...");
+
+        createHeader(user);
+        createCatalog();
+        createFooter();
+
+        // Загружаем каталог после создания окна.
+        loadProducts();
+    }
+
+    /**
+     * Создаёт верхнюю область окна.
+     */
+    private void createHeader(User user) {
         Label titleLabel = new Label(
                 "Система учёта продаж компьютерной техники"
         );
-
         titleLabel.setStyle(
-                "-fx-font-size: 24px;"
-                        + "-fx-font-weight: bold;"
+                "-fx-font-size: 22px; -fx-font-weight: bold;"
         );
 
-        // Приветствие пользователя.
-        welcomeLabel = new Label(
-                "Добро пожаловать, " + user.getLogin() + "!"
-        );
-
-        welcomeLabel.setStyle(
-                "-fx-font-size: 20px;"
-        );
-
-        // Отображение роли пользователя.
         String roleDescription = user.getRole() == null
                 ? "Не определена"
                 : user.getRole().getDescription();
 
-        roleLabel = new Label(
-                "Ваша роль: " + roleDescription
+        Label userLabel = new Label(
+                "Пользователь: " + user.getLogin()
+                        + " | Роль: " + roleDescription
         );
 
-        roleLabel.setStyle(
-                "-fx-font-size: 15px;"
+        userLabel.setStyle("-fx-font-size: 13px;");
+
+        VBox header = new VBox(8, titleLabel, userLabel);
+        header.setPadding(new Insets(18));
+        header.setStyle("-fx-background-color: #f0f3f6;");
+
+        setTop(header);
+    }
+
+    /**
+     * Создаёт таблицу каталога и строку поиска.
+     */
+    private void createCatalog() {
+        Label catalogTitle = new Label("Каталог товаров");
+        catalogTitle.setStyle(
+                "-fx-font-size: 18px; -fx-font-weight: bold;"
         );
 
-        // Кнопка выхода.
-        logoutButton = new Button("Выйти из системы");
-
-        logoutButton.setPrefWidth(180);
-        logoutButton.setPrefHeight(35);
-
-        logoutButton.setStyle(
-                "-fx-font-size: 14px;"
+        searchField.setPromptText(
+                "Поиск по названию, производителю или модели..."
         );
 
-        // Центральная область главного окна.
+        searchField.textProperty().addListener(
+                (observable, oldValue, newValue) -> filterProducts(newValue)
+        );
+
+        refreshButton.setOnAction(event -> loadProducts());
+
+        HBox toolbar = new HBox(10, searchField, refreshButton);
+        toolbar.setAlignment(Pos.CENTER_LEFT);
+        HBox.setHgrow(searchField, Priority.ALWAYS);
+
+        createTableColumns();
+
+        productTable.setItems(filteredProducts);
+        productTable.setColumnResizePolicy(
+                TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN
+        );
+        productTable.setPlaceholder(
+                new Label("Товары не найдены.")
+        );
+
         VBox content = new VBox(
+                12,
+                catalogTitle,
+                toolbar,
+                productTable
+        );
+
+        content.setPadding(new Insets(18));
+        VBox.setVgrow(productTable, Priority.ALWAYS);
+
+        setCenter(content);
+    }
+
+    /**
+     * Создаёт столбцы таблицы товаров.
+     */
+    private void createTableColumns() {
+        TableColumn<Product, String> idColumn =
+                new TableColumn<>("ID");
+
+        idColumn.setCellValueFactory(cell ->
+                textValue(cell.getValue().getProductId())
+        );
+
+        TableColumn<Product, String> nameColumn =
+                new TableColumn<>("Название");
+
+        nameColumn.setCellValueFactory(cell ->
+                textValue(cell.getValue().getProductName())
+        );
+
+        TableColumn<Product, String> typeColumn =
+                new TableColumn<>("Тип");
+
+        typeColumn.setCellValueFactory(cell ->
+                textValue(getProductTypeName(
+                        cell.getValue().getProductType()
+                ))
+        );
+
+        TableColumn<Product, String> manufacturerColumn =
+                new TableColumn<>("Производитель");
+
+        manufacturerColumn.setCellValueFactory(cell ->
+                textValue(cell.getValue().getManufacturer())
+        );
+
+        TableColumn<Product, String> modelColumn =
+                new TableColumn<>("Модель");
+
+        modelColumn.setCellValueFactory(cell ->
+                textValue(cell.getValue().getModel())
+        );
+
+        TableColumn<Product, String> priceColumn =
+                new TableColumn<>("Цена");
+
+        priceColumn.setCellValueFactory(cell ->
+                textValue(cell.getValue().getPrice() == null
+                        ? ""
+                        : cell.getValue().getPrice().toPlainString() + " BYN")
+        );
+
+        TableColumn<Product, String> stockColumn =
+                new TableColumn<>("Количество");
+
+        stockColumn.setCellValueFactory(cell ->
+                textValue(cell.getValue().getStockQuantity())
+        );
+
+        TableColumn<Product, String> categoryColumn =
+                new TableColumn<>("Категория");
+
+        categoryColumn.setCellValueFactory(cell ->
+                textValue(
+                        cell.getValue().getCategory() == null
+                                ? ""
+                                : cell.getValue().getCategory().getCategoryName()
+                )
+        );
+
+        productTable.getColumns().addAll(
+                idColumn,
+                nameColumn,
+                typeColumn,
+                manufacturerColumn,
+                modelColumn,
+                priceColumn,
+                stockColumn,
+                categoryColumn
+        );
+    }
+
+    private ReadOnlyStringWrapper textValue(Object value) {
+        return new ReadOnlyStringWrapper(
+                value == null ? "" : value.toString()
+        );
+    }
+
+    /**
+     * Возвращает понятное название типа товара.
+     */
+    private String getProductTypeName(ProductType type) {
+        if (type == null) {
+            return "Не указан";
+        }
+
+        return switch (type) {
+            case LAPTOP -> "Ноутбук";
+            case DESKTOP_COMPUTER -> "Настольный компьютер";
+            case MONITOR -> "Монитор";
+            case PERIPHERAL_DEVICE -> "Периферийное устройство";
+        };
+    }
+
+    /**
+     * Фильтрует товары по строке поиска.
+     */
+    private void filterProducts(String searchText) {
+        if (searchText == null || searchText.isBlank()) {
+            filteredProducts.setPredicate(product -> true);
+            return;
+        }
+
+        String query = searchText
+                .trim()
+                .toLowerCase(Locale.ROOT);
+
+        filteredProducts.setPredicate(product ->
+                contains(product.getProductName(), query)
+                        || contains(product.getManufacturer(), query)
+                        || contains(product.getModel(), query)
+                        || contains(
+                        product.getCategory() == null
+                                ? null
+                                : product.getCategory().getCategoryName(),
+                        query
+                )
+        );
+    }
+
+    private boolean contains(String value, String query) {
+        return value != null
+                && value.toLowerCase(Locale.ROOT).contains(query);
+    }
+
+    /**
+     * Загружает каталог с сервера в фоновом потоке.
+     */
+    private void loadProducts() {
+        refreshButton.setDisable(true);
+        statusLabel.setText("Загрузка каталога...");
+
+        Task<List<Product>> task = new Task<>() {
+            @Override
+            protected List<Product> call() throws Exception {
+                Response response = authService.sendAuthenticatedRequest(
+                        RequestType.GET_PRODUCTS,
+                        null
+                );
+
+                if (response.getStatus() != ResponseStatus.SUCCESS) {
+                    throw new IllegalStateException(
+                            response.getMessage() == null
+                                    ? "Не удалось загрузить каталог."
+                                    : response.getMessage()
+                    );
+                }
+
+                Serializable payload = response.getPayload();
+
+                if (!(payload instanceof List<?> receivedProducts)) {
+                    throw new IllegalStateException(
+                            "Сервер вернул некорректный список товаров."
+                    );
+                }
+
+                List<Product> result = new ArrayList<>();
+
+                for (Object item : receivedProducts) {
+                    if (!(item instanceof Product product)) {
+                        throw new IllegalStateException(
+                                "Сервер вернул товар неизвестного типа."
+                        );
+                    }
+
+                    result.add(product);
+                }
+
+                return result;
+            }
+        };
+
+        task.setOnSucceeded(event -> {
+            products.setAll(task.getValue());
+            filterProducts(searchField.getText());
+
+            statusLabel.setText(
+                    "Загружено товаров: " + products.size()
+            );
+
+            refreshButton.setDisable(false);
+        });
+
+        task.setOnFailed(event -> {
+            Throwable error = task.getException();
+
+            String errorMessage = error == null
+                    ? "Неизвестная ошибка"
+                    : error.getMessage();
+
+            statusLabel.setText(
+                    "Ошибка загрузки каталога: " + errorMessage
+            );
+
+            // Показываем всплывающее окно с ошибкой.
+            Alert alert = new Alert(Alert.AlertType.ERROR);
+            alert.setTitle("Ошибка загрузки каталога");
+            alert.setHeaderText("Не удалось загрузить каталог товаров");
+            alert.setContentText(errorMessage);
+            alert.showAndWait();
+
+            refreshButton.setDisable(false);
+        });
+
+        Thread thread = new Thread(
+                task,
+                "product-catalog-loader"
+        );
+
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    /**
+     * Создаёт нижнюю область окна.
+     */
+    private void createFooter() {
+        statusLabel.setWrapText(true);
+
+        logoutButton.setOnAction(event -> {
+            // Обработчик выхода назначается в AppLauncher.
+        });
+
+        HBox footer = new HBox(
                 15,
-                titleLabel,
-                welcomeLabel,
-                roleLabel,
+                statusLabel,
                 logoutButton
         );
 
-        content.setAlignment(Pos.CENTER);
-        content.setPadding(new Insets(30));
+        footer.setAlignment(Pos.CENTER_RIGHT);
+        footer.setPadding(new Insets(12, 18, 12, 18));
 
-        setCenter(content);
+        HBox.setHgrow(statusLabel, Priority.ALWAYS);
+
+        setBottom(footer);
     }
 
     public Button getLogoutButton() {

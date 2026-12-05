@@ -1121,7 +1121,11 @@ public class ClientHandler implements Runnable {
      * @return ответ со списком товаров
      */
     private Response processGetProducts(Request request) {
+
+
         List<Product> products = productDao.findAllActive();
+
+
 
         return Response.success(
                 request.getRequestId(),

@@ -11,12 +11,11 @@ import by.bsuir.computersales.common.protocol.Response;
 import by.bsuir.computersales.common.protocol.ResponseStatus;
 
 import java.io.IOException;
+import java.io.Serializable;
 
 /**
- * Клиентский сервис авторизации.
- *
- * Отвечает за вход пользователя, хранение токена
- * сессии и завершение пользовательской сессии.
+ * Клиентский сервис авторизации и взаимодействия
+ * с сервером в рамках пользовательской сессии.
  */
 public class ClientAuthService implements AutoCloseable {
 
@@ -51,24 +50,20 @@ public class ClientAuthService implements AutoCloseable {
             );
         }
 
-        // Устанавливаем соединение, если оно ещё не открыто.
-        // Закрываем возможное старое соединение.
+        // Закрываем старое соединение перед новой авторизацией.
         connection.close();
 
-// Всегда устанавливаем новое TCP-соединение.
+        // Устанавливаем новое TCP-соединение.
         connection.connect(host, port);
 
-        // Формируем запрос авторизации.
         Request request = new Request(
                 RequestType.LOGIN,
                 null,
                 new LoginRequestData(login, password)
         );
 
-        // Отправляем запрос серверу.
         Response response = connection.sendRequest(request);
 
-        // Проверяем результат авторизации.
         if (response.getStatus() != ResponseStatus.SUCCESS) {
             throw new IllegalStateException(
                     response.getMessage() == null
@@ -77,18 +72,66 @@ public class ClientAuthService implements AutoCloseable {
             );
         }
 
-        // Проверяем тип полученных данных.
         if (!(response.getPayload() instanceof LoginResult result)) {
             throw new IllegalStateException(
                     "Сервер вернул некорректный результат авторизации."
             );
         }
 
-        // Сохраняем данные пользовательской сессии.
         this.sessionToken = result.sessionToken();
         this.currentUser = result.user();
 
         return result;
+    }
+
+    /**
+     * Отправляет авторизованный запрос серверу.
+     *
+     * @param requestType тип запроса
+     * @param payload данные запроса или null
+     * @return ответ сервера
+     */
+    public synchronized Response sendAuthenticatedRequest(
+            RequestType requestType,
+            Serializable payload
+    ) throws IOException, ClassNotFoundException {
+
+        if (!isAuthenticated()) {
+            throw new IllegalStateException(
+                    "Для выполнения операции необходимо войти в систему."
+            );
+        }
+
+        if (requestType == null) {
+            throw new IllegalArgumentException(
+                    "Тип запроса не может быть null."
+            );
+        }
+
+        if (requestType == RequestType.LOGIN
+                || requestType == RequestType.LOGOUT
+                || requestType == RequestType.DISCONNECT) {
+
+            throw new IllegalArgumentException(
+                    "Этот тип запроса нельзя отправлять "
+                            + "через метод авторизованных операций."
+            );
+        }
+
+        if (!connection.isConnected()) {
+            throw new IOException(
+                    "Соединение с сервером отсутствует. "
+                            + "Выполните вход повторно."
+            );
+        }
+
+        Request request = new Request(
+                requestType,
+                sessionToken,
+                payload
+        );
+
+        return connection.sendRequest(request);
     }
 
     /**
@@ -139,7 +182,7 @@ public class ClientAuthService implements AutoCloseable {
     }
 
     /**
-     * Закрывает соединение с сервером.
+     * Закрывает сетевое соединение и очищает данные сессии.
      */
     @Override
     public synchronized void close() {

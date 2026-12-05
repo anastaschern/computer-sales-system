@@ -194,9 +194,8 @@ public class ClientConnection implements AutoCloseable {
      * Создаёт фильтр десериализации входящих объектов.
      */
     private ObjectInputFilter createInputFilter() {
-
         return filterInfo -> {
-
+            // Ограничиваем размер и сложность входящего потока.
             if (filterInfo.depth() > MAX_DEPTH
                     || filterInfo.references() > MAX_REFERENCES
                     || filterInfo.streamBytes() > MAX_BYTES
@@ -214,13 +213,16 @@ public class ClientConnection implements AutoCloseable {
             String className = serialClass.getName();
 
             // Разрешаем классы общего модуля проекта.
-            if (className.startsWith(
-                    "by.bsuir.computersales.common."
-            )) {
+            if (className.startsWith("by.bsuir.computersales.common.")) {
                 return ObjectInputFilter.Status.ALLOWED;
             }
 
-            // Разрешаем необходимые классы Java.
+            // Разрешаем массивы байтов для сериализации BigInteger.
+            if (serialClass == byte[].class) {
+                return ObjectInputFilter.Status.ALLOWED;
+            }
+
+            // Разрешаем необходимые стандартные классы Java.
             if (serialClass == String.class
                     || serialClass == Long.class
                     || serialClass == Integer.class
@@ -231,17 +233,17 @@ public class ClientConnection implements AutoCloseable {
                     || serialClass == java.util.ArrayList.class
                     || serialClass == java.util.UUID.class
                     || serialClass == java.math.BigDecimal.class
+                    || serialClass == java.math.BigInteger.class
                     || className.equals("java.time.Ser")
                     || className.startsWith("java.time.")) {
 
                 return ObjectInputFilter.Status.ALLOWED;
             }
 
-            // Остальные классы запрещены.
+            // Все остальные классы запрещены.
             return ObjectInputFilter.Status.REJECTED;
         };
     }
-
     /**
      * Закрывает сетевые потоки и сокет.
      */
