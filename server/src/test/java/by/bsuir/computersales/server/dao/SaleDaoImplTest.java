@@ -51,7 +51,7 @@ class SaleDaoImplTest {
     void findAllShouldReturnAllSales() {
         List<Sale> sales = saleDao.findAll();
 
-        assertEquals(4, sales.size());
+        assertEquals(countRows("sales"), sales.size());
     }
 
     @Test
@@ -81,7 +81,7 @@ class SaleDaoImplTest {
                 .mapToInt(sale -> sale.getItems().size())
                 .sum();
 
-        assertEquals(5, itemCount);
+        assertEquals(countRows("sale_items"), itemCount);
     }
 
     @Test
@@ -411,6 +411,36 @@ class SaleDaoImplTest {
                         }
                 )
         );
+    }
+    private long countRows(String tableName) {
+        if (!"sales".equals(tableName)
+                && !"sale_items".equals(tableName)) {
+            throw new IllegalArgumentException(
+                    "Недопустимое имя таблицы"
+            );
+        }
+
+        String sql = "SELECT COUNT(*) FROM " + tableName;
+
+        try (Connection connection = databaseManager.getConnection();
+             PreparedStatement statement =
+                     connection.prepareStatement(sql);
+             ResultSet resultSet = statement.executeQuery()) {
+
+            if (resultSet.next()) {
+                return resultSet.getLong(1);
+            }
+
+            throw new AssertionError(
+                    "Не удалось получить количество записей"
+            );
+
+        } catch (SQLException e) {
+            throw new AssertionError(
+                    "Ошибка подсчёта записей в таблице " + tableName,
+                    e
+            );
+        }
     }
 }
 

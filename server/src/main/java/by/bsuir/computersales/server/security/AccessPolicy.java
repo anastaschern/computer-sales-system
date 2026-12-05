@@ -13,6 +13,21 @@ public final class AccessPolicy {
 
     private static final Map<RequestType, Set<RoleType>> PERMISSIONS =
             Map.ofEntries(
+                    // Покупатели: просмотр разрешён администратору и менеджеру.
+                    Map.entry(
+                            RequestType.GET_CUSTOMERS,
+                            Set.of(
+                                    RoleType.ADMIN,
+                                    RoleType.SALES_MANAGER
+                            )
+                    ),
+                    Map.entry(
+                            RequestType.GET_CUSTOMER_BY_ID,
+                            Set.of(
+                                    RoleType.ADMIN,
+                                    RoleType.SALES_MANAGER
+                            )
+                    ),
                     // Каталог доступен всем трём ролям.
                     Map.entry(
                             RequestType.GET_PRODUCTS,

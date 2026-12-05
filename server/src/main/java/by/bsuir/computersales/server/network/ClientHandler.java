@@ -1,6 +1,8 @@
 
 package by.bsuir.computersales.server.network;
 
+import by.bsuir.computersales.common.model.Customer;
+import by.bsuir.computersales.server.dao.CustomerDao;
 import by.bsuir.computersales.common.dto.CreateSaleData;
 import by.bsuir.computersales.common.dto.CreateUserData;
 import by.bsuir.computersales.common.dto.LoginRequestData;
@@ -68,6 +70,7 @@ public class ClientHandler implements Runnable {
     private final Socket clientSocket;
     private final AuthService authService;
     private final ProductDao productDao;
+    private final CustomerDao customerDao;
     private final UserDao userDao;
     private final SaleService saleService;
     private final InstallmentService installmentService;
@@ -75,15 +78,34 @@ public class ClientHandler implements Runnable {
 
     private volatile boolean running = true;
 
+
     public ClientHandler(Socket clientSocket) {
-        this(clientSocket, null, null, null, null, null, null);
+        this(
+                clientSocket,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null
+        );
     }
 
     public ClientHandler(
             Socket clientSocket,
             AuthService authService
     ) {
-        this(clientSocket, authService, null, null, null, null, null);
+        this(
+                clientSocket,
+                authService,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null
+        );
     }
 
     public ClientHandler(
@@ -98,14 +120,43 @@ public class ClientHandler implements Runnable {
                 null,
                 null,
                 null,
+                null,
                 null
         );
     }
 
+    /**
+     * Старый конструктор сохранён для совместимости с тестами.
+     */
     public ClientHandler(
             Socket clientSocket,
             AuthService authService,
             ProductDao productDao,
+            UserDao userDao,
+            SaleService saleService,
+            InstallmentService installmentService,
+            PaymentService paymentService
+    ) {
+        this(
+                clientSocket,
+                authService,
+                productDao,
+                null,
+                userDao,
+                saleService,
+                installmentService,
+                paymentService
+        );
+    }
+
+    /**
+     * Полный конструктор со всеми зависимостями.
+     */
+    public ClientHandler(
+            Socket clientSocket,
+            AuthService authService,
+            ProductDao productDao,
+            CustomerDao customerDao,
             UserDao userDao,
             SaleService saleService,
             InstallmentService installmentService,
@@ -120,11 +171,13 @@ public class ClientHandler implements Runnable {
         this.clientSocket = clientSocket;
         this.authService = authService;
         this.productDao = productDao;
+        this.customerDao = customerDao;
         this.userDao = userDao;
         this.saleService = saleService;
         this.installmentService = installmentService;
         this.paymentService = paymentService;
     }
+
     @Override
     public void run() {
         try (
@@ -396,7 +449,10 @@ public class ClientHandler implements Runnable {
                     processGetProducts(request);
             case GET_PRODUCT_BY_ID ->
                     processGetProductById(request);
-
+            case GET_CUSTOMERS ->
+                    processGetCustomers(request);
+            case GET_CUSTOMER_BY_ID ->
+                    processGetCustomerById(request);
             case GET_SALES ->
                     processGetSales(request, authenticatedUser);
             case GET_SALE_BY_ID ->
@@ -1161,6 +1217,61 @@ public class ClientHandler implements Runnable {
                         request.getRequestId(),
                         ErrorCode.NOT_FOUND,
                         "Товар с указанным идентификатором не найден."
+                ));
+    }
+    /**
+     * Возвращает список покупателей.
+     */
+    private Response processGetCustomers(Request request) {
+        if (customerDao == null) {
+            return Response.error(
+                    request.getRequestId(),
+                    ErrorCode.INTERNAL,
+                    "Сервис покупателей недоступен."
+            );
+        }
+
+        List<Customer> customers = customerDao.findAll();
+
+        return Response.success(
+                request.getRequestId(),
+                "Список покупателей успешно получен.",
+                (java.io.Serializable) new ArrayList<>(customers)
+        );
+    }
+
+    /**
+     * Возвращает покупателя по идентификатору.
+     */
+    private Response processGetCustomerById(Request request) {
+        if (customerDao == null) {
+            return Response.error(
+                    request.getRequestId(),
+                    ErrorCode.INTERNAL,
+                    "Сервис покупателей недоступен."
+            );
+        }
+
+        Object payload = request.getPayload();
+
+        if (!(payload instanceof Long customerId) || customerId <= 0) {
+            return Response.error(
+                    request.getRequestId(),
+                    ErrorCode.VALIDATION,
+                    "Передан некорректный идентификатор покупателя."
+            );
+        }
+
+        return customerDao.findById(customerId)
+                .map(customer -> Response.success(
+                        request.getRequestId(),
+                        "Покупатель успешно найден.",
+                        customer
+                ))
+                .orElseGet(() -> Response.error(
+                        request.getRequestId(),
+                        ErrorCode.NOT_FOUND,
+                        "Покупатель с указанным идентификатором не найден."
                 ));
     }
 }

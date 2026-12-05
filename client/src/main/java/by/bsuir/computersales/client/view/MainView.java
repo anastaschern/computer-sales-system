@@ -24,6 +24,7 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import javafx.beans.property.ReadOnlyStringWrapper;
+import by.bsuir.computersales.common.model.RoleType;
 
 import java.io.Serializable;
 import java.util.ArrayList;
@@ -42,7 +43,8 @@ public class MainView extends BorderPane {
     private final TableView<Product> productTable;
     private final ObservableList<Product> products;
     private final FilteredList<Product> filteredProducts;
-
+    private final Button createSaleButton;
+    private final boolean canCreateSales;
     private final TextField searchField;
     private final Button refreshButton;
     private final Button logoutButton;
@@ -62,7 +64,10 @@ public class MainView extends BorderPane {
         }
 
         this.authService = authService;
+        canCreateSales = user.getRole() != null
+                && user.getRole().getRoleType() == RoleType.SALES_MANAGER;
 
+        createSaleButton = new Button("Оформить продажу");
         products = FXCollections.observableArrayList();
         filteredProducts = new FilteredList<>(products, product -> true);
 
@@ -127,8 +132,18 @@ public class MainView extends BorderPane {
         );
 
         refreshButton.setOnAction(event -> loadProducts());
+        createSaleButton.setOnAction(event -> openSaleDialog());
 
-        HBox toolbar = new HBox(10, searchField, refreshButton);
+        if (!canCreateSales) {
+            createSaleButton.setVisible(false);
+            createSaleButton.setManaged(false);
+        }
+        HBox toolbar = new HBox(
+                10,
+                searchField,
+                refreshButton,
+                createSaleButton
+        );
         toolbar.setAlignment(Pos.CENTER_LEFT);
         HBox.setHgrow(searchField, Priority.ALWAYS);
 
@@ -287,7 +302,31 @@ public class MainView extends BorderPane {
         return value != null
                 && value.toLowerCase(Locale.ROOT).contains(query);
     }
+    /**
+     * Открывает окно оформления продажи.
+     */
+    private void openSaleDialog() {
+        SaleCreationDialog dialog =
+                new SaleCreationDialog(authService);
 
+        dialog.showAndWait().ifPresent(saleId -> {
+            statusLabel.setText(
+                    "Продажа №" + saleId + " успешно оформлена."
+            );
+
+            Alert alert = new Alert(Alert.AlertType.INFORMATION);
+            alert.setTitle("Продажа оформлена");
+            alert.setHeaderText("Продажа успешно создана");
+            alert.setContentText(
+                    "Номер продажи: " + saleId
+                            + "\nОстатки товаров обновлены."
+            );
+            alert.showAndWait();
+
+            // Обновляем каталог после изменения складских остатков.
+            loadProducts();
+        });
+    }
     /**
      * Загружает каталог с сервера в фоновом потоке.
      */

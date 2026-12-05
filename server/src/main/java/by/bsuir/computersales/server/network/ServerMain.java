@@ -21,6 +21,8 @@ import by.bsuir.computersales.server.dao.PaymentScheduleDaoImpl;
 import by.bsuir.computersales.server.service.SaleService;
 import by.bsuir.computersales.server.service.InstallmentService;
 import by.bsuir.computersales.server.service.PaymentService;
+import by.bsuir.computersales.server.dao.CustomerDao;
+import by.bsuir.computersales.server.dao.CustomerDaoImpl;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -41,6 +43,7 @@ import java.util.concurrent.TimeUnit;
  */
 public class ServerMain {
 
+    private final CustomerDao customerDao;
     private final ServerConfig config;
     private final DatabaseManager databaseManager;
     private final ExecutorService clientPool;
@@ -76,7 +79,8 @@ public class ServerMain {
 
 // DAO товаров.
         this.productDao = new ProductDaoImpl(databaseManager);
-
+// DAO покупателей.
+        this.customerDao = new CustomerDaoImpl(databaseManager);
 // DAO продаж.
         SaleDao saleDao = new SaleDaoImpl(databaseManager);
 
@@ -180,6 +184,7 @@ public class ServerMain {
                                 clientSocket,
                                 authService,
                                 productDao,
+                                customerDao,
                                 userDao,
                                 saleService,
                                 installmentService,

@@ -106,8 +106,9 @@ class PaymentServiceTest {
                 InstallmentApplicationStatus.APPROVED
         );
         application.setReviewer(operator);
-        application.setDecisionDate(LocalDateTime.now());
-
+        application.setDecisionDate(
+                application.getApplicationDate().plusSeconds(1)
+        );
         applicationDao.update(application);
 
         paymentScheduleDao.create(
