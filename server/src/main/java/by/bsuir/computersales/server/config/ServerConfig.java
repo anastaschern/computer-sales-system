@@ -176,9 +176,9 @@ public class ServerConfig {
      * Проверяет допустимость настроек.
      */
     private void validate() {
-        if (serverPort < 1 || serverPort > 65535) {
+        if (serverPort < 0 || serverPort > 65535) {
             throw new IllegalArgumentException(
-                    "Порт сервера должен находиться в диапазоне от 1 до 65535"
+                    "Порт сервера должен находиться в диапазоне от 0 до 65535"
             );
         }
 

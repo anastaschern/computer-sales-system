@@ -47,6 +47,19 @@ class ServerConfigTest {
         );
         assertEquals(2, config.getMaxActiveInstallments());
     }
+    @Test
+    void shouldAcceptZeroServerPort() throws IOException {
+        String configuration = validConfiguration().replace(
+                "server.port=8080",
+                "server.port=0"
+        );
+
+        Path file = createConfigFile(configuration);
+
+        ServerConfig config = ServerConfig.load(file);
+
+        assertEquals(0, config.getServerPort());
+    }
 
     @Test
     void shouldRejectMissingRequiredProperty() throws IOException {

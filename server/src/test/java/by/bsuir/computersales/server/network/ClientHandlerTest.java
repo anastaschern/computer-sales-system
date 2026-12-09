@@ -11,8 +11,9 @@ import by.bsuir.computersales.common.dto.CreateSaleData;
 import by.bsuir.computersales.common.dto.SaleItemData;
 import by.bsuir.computersales.common.model.PaymentType;
 
+import java.io.Serializable;
 import java.util.List;
-
+import java.util.HashMap;
 import java.io.IOException;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
@@ -206,6 +207,321 @@ class ClientHandlerTest {
         }
     }
 
+    /**
+     * Проверяет отклонение сериализованного класса,
+     * отсутствующего в списке разрешённых.
+     */
+    @Test
+    void shouldRejectDisallowedSerializedClass() throws Exception {
+        try (TestConnection connection = openConnection()) {
+
+            try {
+                connection.output.writeObject(new HashMap<>());
+                connection.output.flush();
+
+                assertThrows(
+                        IOException.class,
+                        () -> connection.input.readObject()
+                );
+            } catch (IOException ignored) {
+                // Сервер мог закрыть соединение непосредственно
+                // во время отправки запрещённого объекта.
+            }
+
+            connection.handlerThread.join(3000);
+
+            assertFalse(
+                    connection.handlerThread.isAlive(),
+                    "Обработчик должен завершиться после получения запрещённого класса"
+            );
+        }
+    }
+    /**
+     * Проверяет отклонение запроса с глубиной вложенности
+     * объектов, превышающей установленный лимит.
+     */
+    @Test
+    void shouldRejectObjectGraphExceedingMaximumDepth() throws Exception {
+        try (TestConnection connection = openConnection()) {
+
+            Serializable nestedObject = "nested-value";
+
+            // Создаём цепочку из 25 уровней вложенных массивов.
+            for (int i = 0; i < 25; i++) {
+                nestedObject = new Object[]{nestedObject};
+            }
+
+            Request request = new Request(
+                    RequestType.GET_PRODUCTS,
+                    null,
+                    nestedObject
+            );
+
+            try {
+                connection.output.writeObject(request);
+                connection.output.flush();
+
+                assertThrows(
+                        IOException.class,
+                        () -> connection.input.readObject()
+                );
+            } catch (IOException ignored) {
+                // Сервер мог закрыть соединение во время отправки.
+            }
+
+            connection.handlerThread.join(3000);
+
+            assertFalse(
+                    connection.handlerThread.isAlive(),
+                    "Обработчик должен завершиться после получения слишком глубоко вложенного объекта"
+            );
+        }
+    }
+    /**
+     * Проверяет отклонение запроса, размер сериализуемого потока
+     * которого превышает установленный лимит в 1 МБ.
+     */
+    @Test
+    void shouldRejectObjectExceedingMaximumStreamBytes() throws Exception {
+        try (TestConnection connection = openConnection()) {
+
+            // Строка размером более 1 МБ.
+            String largePayload = "a".repeat(1_100_000);
+
+            Request request = new Request(
+                    RequestType.GET_PRODUCTS,
+                    null,
+                    largePayload
+            );
+
+            try {
+                connection.output.writeObject(request);
+                connection.output.flush();
+
+                assertThrows(
+                        IOException.class,
+                        () -> connection.input.readObject()
+                );
+            } catch (IOException ignored) {
+                // Сервер мог закрыть соединение непосредственно
+                // во время отправки слишком большого объекта.
+            }
+
+            connection.handlerThread.join(3000);
+
+            assertFalse(
+                    connection.handlerThread.isAlive(),
+                    "Обработчик должен завершиться после получения слишком большого объекта"
+            );
+        }
+    }
+    /**
+     * Проверяет отклонение запроса, содержащего больше ссылок
+     * на объекты, чем разрешено настройками ObjectInputFilter.
+     */
+    @Test
+    void shouldRejectObjectGraphExceedingMaximumReferences() throws Exception {
+        try (TestConnection connection = openConnection()) {
+
+            // Создаём массив из 1100 различных строк.
+            // Размер массива не превышает лимит MAX_ARRAY_LENGTH.
+            Serializable[] payload = new Serializable[1100];
+
+            for (int i = 0; i < payload.length; i++) {
+                payload[i] = "reference-" + i;
+            }
+
+            Request request = new Request(
+                    RequestType.GET_PRODUCTS,
+                    null,
+                    payload
+            );
+
+            try {
+                connection.output.writeObject(request);
+                connection.output.flush();
+
+                assertThrows(
+                        IOException.class,
+                        () -> connection.input.readObject()
+                );
+            } catch (IOException ignored) {
+                // Сервер мог закрыть соединение непосредственно
+                // во время отправки объекта.
+            }
+
+            connection.handlerThread.join(3000);
+
+            assertFalse(
+                    connection.handlerThread.isAlive(),
+                    "Обработчик должен завершиться после превышения лимита ссылок"
+            );
+        }
+    }
+    /**
+     * Проверяет закрытие соединения, если вместо Request
+     * поступает объект другого разрешённого типа.
+     */
+    @Test
+    void shouldCloseConnectionForUnexpectedObjectType() throws Exception {
+        try (TestConnection connection = openConnection()) {
+
+            connection.output.writeObject("unexpected-object");
+            connection.output.flush();
+
+            assertThrows(
+                    IOException.class,
+                    () -> connection.input.readObject()
+            );
+
+            connection.handlerThread.join(3000);
+
+            assertFalse(
+                    connection.handlerThread.isAlive(),
+                    "Обработчик должен завершиться после получения объекта, не являющегося Request"
+            );
+        }
+    }
+
+    /**
+     * Проверяет отклонение массива, превышающего установленный лимит.
+     */
+    @Test
+    void shouldRejectArrayExceedingMaximumLength() throws Exception {
+        try (TestConnection connection = openConnection()) {
+
+            byte[] oversizedArray = new byte[10_001];
+
+            connection.output.writeObject(oversizedArray);
+            connection.output.flush();
+
+            assertThrows(
+                    IOException.class,
+                    () -> connection.input.readObject()
+            );
+
+            connection.handlerThread.join(3000);
+
+            assertFalse(
+                    connection.handlerThread.isAlive(),
+                    "Обработчик должен завершиться после получения слишком большого массива"
+            );
+        }
+    }
+
+    /**
+     * Проверяет, что обработчик корректно завершается
+     * после ошибки десериализации.
+     */
+    @Test
+    void shouldCloseConnectionAfterDeserializationError() throws Exception {
+        try (TestConnection connection = openConnection()) {
+
+            // Отправляем объект запрещённого типа.
+            try {
+                connection.output.writeObject(new HashMap<>());
+                connection.output.flush();
+            } catch (IOException ignored) {
+                // Сервер мог закрыть соединение во время отправки.
+            }
+
+            connection.handlerThread.join(3000);
+
+            assertFalse(
+                    connection.handlerThread.isAlive(),
+                    "Обработчик должен завершиться после ошибки десериализации"
+            );
+
+            assertFalse(
+                    connection.clientSocket.isClosed(),
+                    "Клиентский сокет закрывается отдельно при освобождении ресурсов теста"
+            );
+        }
+    }
+
+    /**
+     * Проверяет, что ошибка одного клиента не мешает
+     * обработке запросов от другого клиента.
+     */
+    @Test
+    void shouldContinueHandlingOtherClientsAfterDeserializationError() throws Exception {
+
+        // Первое подключение отправляет запрещённый объект.
+        try (TestConnection firstConnection = openConnection()) {
+
+            try {
+                firstConnection.output.writeObject(new HashMap<>());
+                firstConnection.output.flush();
+            } catch (IOException ignored) {
+                // Сервер мог закрыть соединение во время отправки.
+            }
+
+            firstConnection.handlerThread.join(3000);
+
+            assertFalse(
+                    firstConnection.handlerThread.isAlive(),
+                    "Первый обработчик должен завершиться после ошибки"
+            );
+
+            // Создаём второе независимое подключение.
+            try (TestConnection secondConnection = openConnection()) {
+
+                Request request = new Request(
+                        RequestType.GET_PRODUCTS,
+                        null,
+                        "product-filter"
+                );
+
+                secondConnection.output.writeObject(request);
+                secondConnection.output.flush();
+
+                Response response =
+                        (Response) secondConnection.input.readObject();
+
+                assertNotNull(response);
+
+                assertEquals(
+                        request.getRequestId(),
+                        response.getRequestId()
+                );
+
+                assertEquals(
+                        ResponseStatus.ERROR,
+                        response.getStatus()
+                );
+
+                assertEquals(
+                        ErrorCode.BUSINESS_RULE,
+                        response.getErrorCode()
+                );
+
+                // Завершаем второе подключение штатно.
+                Request disconnectRequest = new Request(
+                        RequestType.DISCONNECT,
+                        null,
+                        null
+                );
+
+                secondConnection.output.writeObject(disconnectRequest);
+                secondConnection.output.flush();
+
+                Response disconnectResponse =
+                        (Response) secondConnection.input.readObject();
+
+                assertEquals(
+                        ResponseStatus.SUCCESS,
+                        disconnectResponse.getStatus()
+                );
+
+                secondConnection.handlerThread.join(3000);
+
+                assertFalse(
+                        secondConnection.handlerThread.isAlive(),
+                        "Второй обработчик должен завершиться штатно"
+                );
+            }
+        }
+    }
 
     /**
      * Проверяет защиту конструктора от null вместо сокета.

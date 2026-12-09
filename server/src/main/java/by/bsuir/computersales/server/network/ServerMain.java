@@ -202,7 +202,18 @@ public class ServerMain {
             stop();
         }
     }
+    /**
+     * Возвращает фактический порт, на котором работает сервер.
+     *
+     * @return номер порта или -1, если сервер ещё не запущен
+     */
+    public int getLocalPort() {
+        if (serverSocket == null || serverSocket.isClosed()) {
+            return -1;
+        }
 
+        return serverSocket.getLocalPort();
+    }
     /**
      * Останавливает сервер и освобождает ресурсы.
      */
