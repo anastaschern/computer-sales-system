@@ -305,7 +305,7 @@ class ClientHandlerInstallmentTest {
 
             List<?> managerSales = (List<?>) managerSalesResponse.getPayload();
 
-// Менеджер должен видеть свою продажу № 4.
+            // Менеджер должен видеть свою продажу № 4.
             assertTrue(
                     managerSales.stream().anyMatch(item ->
                             item instanceof Sale sale
@@ -314,7 +314,7 @@ class ClientHandlerInstallmentTest {
                     "Менеджер должен видеть собственную продажу"
             );
 
-// Продажа № 3 принадлежит другому пользователю.
+            // Продажа № 3 принадлежит другому пользователю.
             assertFalse(
                     managerSales.stream().anyMatch(item ->
                             item instanceof Sale sale
@@ -323,7 +323,7 @@ class ClientHandlerInstallmentTest {
                     "Менеджер не должен видеть чужую продажу"
             );
 
-// Проверка прямого доступа к чужой продаже.
+            // Проверка прямого доступа к чужой продаже.
             Response foreignSaleResponse = connection.send(
                     new Request(
                             RequestType.GET_SALE_BY_ID,
@@ -411,10 +411,57 @@ class ClientHandlerInstallmentTest {
                     getResponse.getPayload()
             );
 
-            // 5. Авторизация администратора.
+            // 5. Авторизация специалиста.
             String specialistToken =
                     connection.login("specialist_test");
+            // Проверка доступа специалиста к списку заявок.
+            Response specialistApplicationsResponse = connection.send(
+                    new Request(
+                            RequestType.GET_INSTALLMENT_APPLICATIONS,
+                            specialistToken,
+                            null
+                    )
+            );
 
+            assertEquals(
+                    ResponseStatus.SUCCESS,
+                    specialistApplicationsResponse.getStatus()
+            );
+
+            assertInstanceOf(
+                    List.class,
+                    specialistApplicationsResponse.getPayload()
+            );
+
+            List<?> specialistApplications =
+                    (List<?>) specialistApplicationsResponse.getPayload();
+
+            assertTrue(
+                    specialistApplications.stream().anyMatch(item ->
+                            item instanceof InstallmentApplication app
+                                    && applicationId.equals(app.getApplicationId())
+                    ),
+                    "Специалист должен видеть заявку на рассрочку"
+            );
+
+            // Проверка получения конкретной заявки специалистом.
+            Response specialistApplicationResponse = connection.send(
+                    new Request(
+                            RequestType.GET_INSTALLMENT_APPLICATION_BY_ID,
+                            specialistToken,
+                            applicationId
+                    )
+            );
+
+            assertEquals(
+                    ResponseStatus.SUCCESS,
+                    specialistApplicationResponse.getStatus()
+            );
+
+            assertInstanceOf(
+                    InstallmentApplication.class,
+                    specialistApplicationResponse.getPayload()
+            );
             // Проверка доступа специалиста к списку продаж.
             Response specialistSalesResponse = connection.send(
                     new Request(
@@ -437,8 +484,8 @@ class ClientHandlerInstallmentTest {
             List<?> specialistSales =
                     (List<?>) specialistSalesResponse.getPayload();
 
-// Специалист должен видеть продажу № 4,
-// поскольку для неё создана заявка на рассрочку.
+            // Специалист должен видеть продажу № 4,
+            // поскольку для неё создана заявка на рассрочку.
             assertTrue(
                     specialistSales.stream().anyMatch(item ->
                             item instanceof Sale sale
@@ -447,7 +494,7 @@ class ClientHandlerInstallmentTest {
                     "Специалист должен видеть продажу с заявкой на рассрочку"
             );
 
-// Продажа № 3 не имеет заявки на рассрочку.
+            // Продажа № 3 не имеет заявки на рассрочку.
             assertFalse(
                     specialistSales.stream().anyMatch(item ->
                             item instanceof Sale sale
@@ -456,7 +503,7 @@ class ClientHandlerInstallmentTest {
                     "Специалист не должен видеть продажу без заявки"
             );
 
-// Проверка прямого доступа к продаже № 4.
+            // Проверка прямого доступа к продаже № 4.
             Response accessibleSaleResponse = connection.send(
                     new Request(
                             RequestType.GET_SALE_BY_ID,
@@ -475,7 +522,7 @@ class ClientHandlerInstallmentTest {
                     accessibleSaleResponse.getPayload()
             );
 
-// Проверка прямого доступа к продаже № 3.
+            // Проверка прямого доступа к продаже № 3.
             Response inaccessibleSaleResponse = connection.send(
                     new Request(
                             RequestType.GET_SALE_BY_ID,
@@ -517,7 +564,33 @@ class ClientHandlerInstallmentTest {
                     InstallmentApplicationStatus.APPROVED,
                     reviewedApplication.getStatus()
             );
+            // Специалист должен иметь доступ к графику платежей.
+            Response specialistScheduleResponse = connection.send(
+                    new Request(
+                            RequestType.GET_PAYMENT_SCHEDULE,
+                            specialistToken,
+                            applicationId
+                    )
+            );
 
+            assertEquals(
+                    ResponseStatus.SUCCESS,
+                    specialistScheduleResponse.getStatus()
+            );
+
+            assertInstanceOf(
+                    List.class,
+                    specialistScheduleResponse.getPayload()
+            );
+
+            List<?> specialistSchedule =
+                    (List<?>) specialistScheduleResponse.getPayload();
+
+            assertEquals(
+                    3,
+                    specialistSchedule.size(),
+                    "Специалист должен видеть все три платежа графика"
+            );
             // 7. Получение графика платежей.
             Response scheduleResponse = connection.send(
                     new Request(
@@ -573,7 +646,37 @@ class ClientHandlerInstallmentTest {
                     PaymentPurpose.DOWN_PAYMENT,
                     registeredPayment.getPaymentPurpose()
             );
+            // Специалист должен иметь доступ к платежам по продаже.
+            Response specialistPaymentsResponse = connection.send(
+                    new Request(
+                            RequestType.GET_PAYMENTS,
+                            specialistToken,
+                            new GetPaymentsData(SALE_ID, null)
+                    )
+            );
 
+            assertEquals(
+                    ResponseStatus.SUCCESS,
+                    specialistPaymentsResponse.getStatus()
+            );
+
+            assertInstanceOf(
+                    List.class,
+                    specialistPaymentsResponse.getPayload()
+            );
+
+            List<?> specialistPayments =
+                    (List<?>) specialistPaymentsResponse.getPayload();
+
+            assertTrue(
+                    specialistPayments.stream().anyMatch(item ->
+                            item instanceof Payment payment
+                                    && referenceNumber.equals(
+                                    payment.getReferenceNumber()
+                            )
+                    ),
+                    "Специалист должен видеть зарегистрированный первоначальный взнос"
+            );
             // 9. Получение платежей по продаже.
             Response paymentsResponse = connection.send(
                     new Request(
