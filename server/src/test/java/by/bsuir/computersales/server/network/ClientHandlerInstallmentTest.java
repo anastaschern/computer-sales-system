@@ -287,6 +287,58 @@ class ClientHandlerInstallmentTest {
             String managerToken =
                     connection.login("manager_test");
 
+            // Проверка доступа менеджера к списку продаж.
+            Response managerSalesResponse = connection.send(
+                    new Request(
+                            RequestType.GET_SALES,
+                            managerToken,
+                            null
+                    )
+            );
+
+            assertEquals(
+                    ResponseStatus.SUCCESS,
+                    managerSalesResponse.getStatus()
+            );
+
+            assertInstanceOf(List.class, managerSalesResponse.getPayload());
+
+            List<?> managerSales = (List<?>) managerSalesResponse.getPayload();
+
+// Менеджер должен видеть свою продажу № 4.
+            assertTrue(
+                    managerSales.stream().anyMatch(item ->
+                            item instanceof Sale sale
+                                    && SALE_ID.equals(sale.getSaleId())
+                    ),
+                    "Менеджер должен видеть собственную продажу"
+            );
+
+// Продажа № 3 принадлежит другому пользователю.
+            assertFalse(
+                    managerSales.stream().anyMatch(item ->
+                            item instanceof Sale sale
+                                    && sale.getSaleId() == 3L
+                    ),
+                    "Менеджер не должен видеть чужую продажу"
+            );
+
+// Проверка прямого доступа к чужой продаже.
+            Response foreignSaleResponse = connection.send(
+                    new Request(
+                            RequestType.GET_SALE_BY_ID,
+                            managerToken,
+                            3L
+                    )
+            );
+
+            assertEquals(
+                    ResponseStatus.ERROR,
+                    foreignSaleResponse.getStatus()
+            );
+
+            assertNull(foreignSaleResponse.getPayload());
+
             // 2. Создание заявки на рассрочку.
             Response createResponse = connection.send(
                     new Request(
@@ -362,6 +414,82 @@ class ClientHandlerInstallmentTest {
             // 5. Авторизация администратора.
             String specialistToken =
                     connection.login("specialist_test");
+
+            // Проверка доступа специалиста к списку продаж.
+            Response specialistSalesResponse = connection.send(
+                    new Request(
+                            RequestType.GET_SALES,
+                            specialistToken,
+                            null
+                    )
+            );
+
+            assertEquals(
+                    ResponseStatus.SUCCESS,
+                    specialistSalesResponse.getStatus()
+            );
+
+            assertInstanceOf(
+                    List.class,
+                    specialistSalesResponse.getPayload()
+            );
+
+            List<?> specialistSales =
+                    (List<?>) specialistSalesResponse.getPayload();
+
+// Специалист должен видеть продажу № 4,
+// поскольку для неё создана заявка на рассрочку.
+            assertTrue(
+                    specialistSales.stream().anyMatch(item ->
+                            item instanceof Sale sale
+                                    && SALE_ID.equals(sale.getSaleId())
+                    ),
+                    "Специалист должен видеть продажу с заявкой на рассрочку"
+            );
+
+// Продажа № 3 не имеет заявки на рассрочку.
+            assertFalse(
+                    specialistSales.stream().anyMatch(item ->
+                            item instanceof Sale sale
+                                    && sale.getSaleId() == 3L
+                    ),
+                    "Специалист не должен видеть продажу без заявки"
+            );
+
+// Проверка прямого доступа к продаже № 4.
+            Response accessibleSaleResponse = connection.send(
+                    new Request(
+                            RequestType.GET_SALE_BY_ID,
+                            specialistToken,
+                            SALE_ID
+                    )
+            );
+
+            assertEquals(
+                    ResponseStatus.SUCCESS,
+                    accessibleSaleResponse.getStatus()
+            );
+
+            assertInstanceOf(
+                    Sale.class,
+                    accessibleSaleResponse.getPayload()
+            );
+
+// Проверка прямого доступа к продаже № 3.
+            Response inaccessibleSaleResponse = connection.send(
+                    new Request(
+                            RequestType.GET_SALE_BY_ID,
+                            specialistToken,
+                            3L
+                    )
+            );
+
+            assertEquals(
+                    ResponseStatus.ERROR,
+                    inaccessibleSaleResponse.getStatus()
+            );
+
+            assertNull(inaccessibleSaleResponse.getPayload());
 
             // 6. Утверждение заявки.
             Response reviewResponse = connection.send(

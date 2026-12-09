@@ -1059,15 +1059,21 @@ public class ClientHandler implements Runnable {
      * Специалист получает продажи, по которым существуют заявки.
      */
     private List<Sale> findAccessibleSales(User user) {
-        if (saleService == null || installmentService == null) {
+        if (user == null || saleService == null) {
             return List.of();
         }
 
+        // Менеджер видит только собственные продажи.
         if (hasRole(user, RoleType.SALES_MANAGER)) {
             return saleService.findByUserId(user.getUserId());
         }
 
+        // Специалист видит только продажи, по которым существуют заявки.
         if (hasRole(user, RoleType.INSTALLMENT_SPECIALIST)) {
+            if (installmentService == null) {
+                return List.of();
+            }
+
             List<Sale> sales = new ArrayList<>();
 
             for (InstallmentApplication application
