@@ -209,6 +209,202 @@ class ClientHandlerAuthTest {
         }
     }
 
+    /**
+     * Проверяет отказ при выходе с недействительным токеном.
+     */
+    @Test
+    void shouldRejectLogoutWithInvalidSessionToken() throws Exception {
+        try (TestConnection connection = openConnection()) {
+
+            Response response = connection.send(
+                    new Request(
+                            RequestType.LOGOUT,
+                            "invalid-session-token",
+                            null
+                    )
+            );
+
+            assertEquals(
+                    ResponseStatus.UNAUTHORIZED,
+                    response.getStatus()
+            );
+
+            assertEquals(
+                    ErrorCode.AUTHENTICATION_REQUIRED,
+                    response.getErrorCode()
+            );
+
+            connection.disconnect();
+        }
+    }
+
+    /**
+     * Проверяет отказ при повторном завершении одной сессии.
+     */
+    @Test
+    void shouldRejectRepeatedLogout() throws Exception {
+        try (TestConnection connection = openConnection()) {
+
+            // Авторизуемся.
+            Response loginResponse = connection.send(
+                    new Request(
+                            RequestType.LOGIN,
+                            null,
+                            new LoginRequestData("test-user", "password123")
+                    )
+            );
+
+            assertEquals(
+                    ResponseStatus.SUCCESS,
+                    loginResponse.getStatus()
+            );
+
+            LoginResult loginResult =
+                    (LoginResult) loginResponse.getPayload();
+
+            String sessionToken = loginResult.sessionToken();
+
+            // Первый выход должен быть успешным.
+            Response firstLogoutResponse = connection.send(
+                    new Request(
+                            RequestType.LOGOUT,
+                            sessionToken,
+                            null
+                    )
+            );
+
+            assertEquals(
+                    ResponseStatus.SUCCESS,
+                    firstLogoutResponse.getStatus()
+            );
+
+            // Повторный выход с тем же токеном должен быть отклонён.
+            Response secondLogoutResponse = connection.send(
+                    new Request(
+                            RequestType.LOGOUT,
+                            sessionToken,
+                            null
+                    )
+            );
+
+            assertEquals(
+                    ResponseStatus.UNAUTHORIZED,
+                    secondLogoutResponse.getStatus()
+            );
+
+            assertEquals(
+                    ErrorCode.AUTHENTICATION_REQUIRED,
+                    secondLogoutResponse.getErrorCode()
+            );
+
+            connection.disconnect();
+        }
+    }
+
+    /**
+     * Проверяет блокировку действующей сессии
+     * после деактивации учётной записи пользователя.
+     */
+    @Test
+    void shouldRejectRequestsAfterUserDeactivation() throws Exception {
+        User user = new User(
+                1L,
+                "test-user",
+                new Role(
+                        1L,
+                        RoleType.ADMIN,
+                        "Администратор"
+                ),
+                true,
+                LocalDateTime.now()
+        );
+
+        String passwordHash = passwordHasher.hashPassword("password123");
+
+        UserDao userDao = new UserDao() {
+
+            @Override
+            public List<User> findAll() {
+                return List.of(user);
+            }
+
+            @Override
+            public Optional<User> findById(Long userId) {
+                return user.getUserId().equals(userId)
+                        ? Optional.of(user)
+                        : Optional.empty();
+            }
+
+            @Override
+            public Optional<User> findByLogin(String login) {
+                return "test-user".equals(login)
+                        ? Optional.of(user)
+                        : Optional.empty();
+            }
+
+            @Override
+            public Optional<UserCredentials> findCredentialsByLogin(
+                    String login
+            ) {
+                return "test-user".equals(login)
+                        ? Optional.of(new UserCredentials(user, passwordHash))
+                        : Optional.empty();
+            }
+        };
+
+        AuthService authService = new AuthService(
+                userDao,
+                passwordHasher,
+                new SessionManager(300)
+        );
+
+        try (TestConnection connection =
+                     openConnection(authService, userDao)) {
+
+            // Входим в систему.
+            Response loginResponse = connection.send(
+                    new Request(
+                            RequestType.LOGIN,
+                            null,
+                            new LoginRequestData("test-user", "password123")
+                    )
+            );
+
+            assertEquals(
+                    ResponseStatus.SUCCESS,
+                    loginResponse.getStatus()
+            );
+
+            LoginResult loginResult =
+                    (LoginResult) loginResponse.getPayload();
+
+            String sessionToken = loginResult.sessionToken();
+
+            // Деактивируем пользователя после успешного входа.
+            user.setActive(false);
+
+            // Старый токен больше не должен давать доступ.
+            Response response = connection.send(
+                    new Request(
+                            RequestType.GET_PRODUCTS,
+                            sessionToken,
+                            null
+                    )
+            );
+
+            assertEquals(
+                    ResponseStatus.UNAUTHORIZED,
+                    response.getStatus()
+            );
+
+            assertEquals(
+                    ErrorCode.AUTHENTICATION_REQUIRED,
+                    response.getErrorCode()
+            );
+
+            connection.disconnect();
+        }
+    }
 
     /**
      * Создаёт сервис авторизации с тестовым пользователем.
@@ -310,7 +506,58 @@ class ClientHandlerAuthTest {
                 input
         );
     }
+    /**
+     * Открывает тестовое соединение с обработчиком,
+     * использующим переданные сервис авторизации и DAO пользователей.
+     */
+    private TestConnection openConnection(
+            AuthService authService,
+            UserDao userDao
+    ) throws IOException {
 
+        ServerSocket listener = new ServerSocket(0);
+
+        Socket clientSocket = new Socket(
+                "127.0.0.1",
+                listener.getLocalPort()
+        );
+
+        Socket serverSocket = listener.accept();
+        listener.close();
+
+        clientSocket.setSoTimeout(5000);
+
+        Thread handlerThread = new Thread(
+                new ClientHandler(
+                        serverSocket,
+                        authService,
+                        null,
+                        userDao,
+                        null,
+                        null,
+                        null
+                ),
+                "client-handler-auth-deactivation-test"
+        );
+
+        handlerThread.start();
+
+        ObjectOutputStream output = new ObjectOutputStream(
+                clientSocket.getOutputStream()
+        );
+        output.flush();
+
+        ObjectInputStream input = new ObjectInputStream(
+                clientSocket.getInputStream()
+        );
+
+        return new TestConnection(
+                clientSocket,
+                handlerThread,
+                output,
+                input
+        );
+    }
     /**
      * Хранит ресурсы тестового соединения.
      */
