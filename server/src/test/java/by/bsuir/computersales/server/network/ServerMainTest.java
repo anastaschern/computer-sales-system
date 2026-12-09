@@ -9,6 +9,7 @@ import by.bsuir.computersales.server.config.ServerConfig;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.net.ServerSocket;
 import java.io.IOException;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
@@ -161,5 +162,190 @@ class ServerMainTest {
                 startupError.get(),
                 "Во время работы сервера не должно возникать ошибок запуска"
         );
+    }
+    @Test
+    void shouldThrowIOExceptionWhenServerPortIsAlreadyInUse()
+            throws Exception {
+
+        // Занимаем случайный свободный порт.
+        try (ServerSocket occupiedSocket = new ServerSocket(0)) {
+
+            int occupiedPort = occupiedSocket.getLocalPort();
+
+            // Создаём конфигурацию сервера с занятым портом.
+            Path sourceConfig = Path.of("..", "server-test.properties");
+
+            String configuration = Files.readString(sourceConfig)
+                    .replace(
+                            "server.port=8080",
+                            "server.port=" + occupiedPort
+                    );
+
+            Path testConfigFile = tempDir.resolve(
+                    "server-port-conflict.properties"
+            );
+
+            Files.writeString(testConfigFile, configuration);
+
+            ServerConfig config = ServerConfig.load(testConfigFile);
+            ServerMain server = new ServerMain(config);
+
+            // Запуск должен завершиться IOException.
+            assertThrows(
+                    IOException.class,
+                    server::start,
+                    "Сервер должен сообщить об ошибке занятого порта"
+            );
+
+            // После неудачного запуска сокет должен быть закрыт.
+            assertEquals(
+                    -1,
+                    server.getLocalPort(),
+                    "Серверный сокет должен быть закрыт после ошибки запуска"
+            );
+        }
+    }
+    @Test
+    void shouldStopServerWhileWaitingForClients() throws Exception {
+
+        Path sourceConfig = Path.of("..", "server-test.properties");
+
+        String configuration = Files.readString(sourceConfig)
+                .replace(
+                        "server.port=8080",
+                        "server.port=0"
+                );
+
+        Path testConfigFile = tempDir.resolve(
+                "server-stop-test.properties"
+        );
+
+        Files.writeString(testConfigFile, configuration);
+
+        ServerConfig config = ServerConfig.load(testConfigFile);
+        ServerMain server = new ServerMain(config);
+
+        AtomicReference<Throwable> serverError = new AtomicReference<>();
+
+        Thread serverThread = new Thread(() -> {
+            try {
+                server.start();
+            } catch (Throwable exception) {
+                serverError.set(exception);
+            }
+        }, "server-stop-test");
+
+        try {
+            serverThread.start();
+
+            long deadline = System.currentTimeMillis() + 5000;
+
+            while (server.getLocalPort() < 1
+                    && System.currentTimeMillis() < deadline) {
+
+                if (serverError.get() != null) {
+                    fail("Не удалось запустить сервер", serverError.get());
+                }
+
+                Thread.sleep(50);
+            }
+
+            assertTrue(
+                    server.getLocalPort() > 0,
+                    "Сервер должен запуститься"
+            );
+
+        } finally {
+            server.stop();
+            serverThread.join(7000);
+        }
+
+        assertFalse(
+                serverThread.isAlive(),
+                "Поток сервера должен завершиться после остановки"
+        );
+
+        assertNull(
+                serverError.get(),
+                "Штатная остановка не должна приводить к ошибке"
+        );
+
+        assertEquals(
+                -1,
+                server.getLocalPort(),
+                "После остановки серверный порт должен быть недоступен"
+        );
+    }
+    @Test
+    void shouldRejectStartingAlreadyRunningServer() throws Exception {
+
+        Path sourceConfig = Path.of("..", "server-test.properties");
+
+        String configuration = Files.readString(sourceConfig)
+                .replace(
+                        "server.port=8080",
+                        "server.port=0"
+                );
+
+        Path testConfigFile = tempDir.resolve(
+                "server-already-running.properties"
+        );
+
+        Files.writeString(testConfigFile, configuration);
+
+        ServerConfig config = ServerConfig.load(testConfigFile);
+        ServerMain server = new ServerMain(config);
+
+        AtomicReference<Throwable> serverError = new AtomicReference<>();
+
+        Thread serverThread = new Thread(() -> {
+            try {
+                server.start();
+            } catch (Throwable exception) {
+                serverError.set(exception);
+            }
+        }, "server-already-running-test");
+
+        try {
+            serverThread.start();
+
+            long deadline = System.currentTimeMillis() + 5000;
+
+            while (server.getLocalPort() < 1
+                    && System.currentTimeMillis() < deadline) {
+
+                if (serverError.get() != null) {
+                    fail("Не удалось запустить сервер", serverError.get());
+                }
+
+                Thread.sleep(50);
+            }
+
+            assertTrue(
+                    server.getLocalPort() > 0,
+                    "Первый запуск сервера должен пройти успешно"
+            );
+
+            int originalPort = server.getLocalPort();
+
+            assertThrows(
+                    IllegalStateException.class,
+                    server::start,
+                    "Повторный запуск работающего сервера должен быть запрещён"
+            );
+
+            assertEquals(
+                    originalPort,
+                    server.getLocalPort(),
+                    "После отклонённого повторного запуска сервер должен продолжить работу"
+            );
+
+        } finally {
+            server.stop();
+            serverThread.join(7000);
+        }
+
+        assertFalse(serverThread.isAlive());
+        assertNull(serverError.get());
     }
 }

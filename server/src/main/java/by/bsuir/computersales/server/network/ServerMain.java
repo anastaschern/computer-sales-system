@@ -194,7 +194,11 @@ public class ServerMain {
             }
 
         } catch (IOException e) {
-            if (running) {
+            // Ошибка запуска или неожиданная ошибка работы сервера
+            // должна передаваться вызывающему коду.
+            // Исключение при закрытии сокета во время штатной остановки
+            // не считается ошибкой.
+            if (running || serverSocket == null || !serverSocket.isClosed()) {
                 throw e;
             }
 
