@@ -276,6 +276,132 @@ class ServerMainTest {
                 "После остановки серверный порт должен быть недоступен"
         );
     }
+
+    @Test
+    void shouldHandleTwoClientsConcurrently() throws Exception {
+
+        Path sourceConfig = Path.of("..", "server-test.properties");
+
+        String configuration = Files.readString(sourceConfig)
+                .replace("server.port=8080", "server.port=0")
+                .replace("server.thread-pool-size=20", "server.thread-pool-size=2");
+
+        Path testConfigFile = tempDir.resolve(
+                "server-concurrent-clients.properties"
+        );
+
+        Files.writeString(testConfigFile, configuration);
+
+        ServerConfig config = ServerConfig.load(testConfigFile);
+        ServerMain server = new ServerMain(config);
+
+        AtomicReference<Throwable> serverError = new AtomicReference<>();
+
+        Thread serverThread = new Thread(() -> {
+            try {
+                server.start();
+            } catch (Throwable exception) {
+                serverError.set(exception);
+            }
+        }, "server-concurrent-clients-test");
+
+        try {
+            serverThread.start();
+
+            long deadline = System.currentTimeMillis() + 5000;
+
+            while (server.getLocalPort() < 1
+                    && System.currentTimeMillis() < deadline) {
+
+                if (serverError.get() != null) {
+                    fail("Не удалось запустить сервер", serverError.get());
+                }
+
+                Thread.sleep(50);
+            }
+
+            int port = server.getLocalPort();
+
+            assertTrue(port > 0, "Сервер должен запуститься");
+
+            try (Socket firstClient = new Socket("127.0.0.1", port);
+                 Socket secondClient = new Socket("127.0.0.1", port)) {
+
+                firstClient.setSoTimeout(3000);
+                secondClient.setSoTimeout(3000);
+
+                // Инициализируем потоки первого клиента.
+                ObjectOutputStream firstOutput = new ObjectOutputStream(
+                        firstClient.getOutputStream()
+                );
+                firstOutput.flush();
+
+                ObjectInputStream firstInput = new ObjectInputStream(
+                        firstClient.getInputStream()
+                );
+
+                // Инициализируем потоки второго клиента.
+                ObjectOutputStream secondOutput = new ObjectOutputStream(
+                        secondClient.getOutputStream()
+                );
+                secondOutput.flush();
+
+                ObjectInputStream secondInput = new ObjectInputStream(
+                        secondClient.getInputStream()
+                );
+
+                // Оба клиента отправляют запросы на отключение.
+                Request firstRequest = new Request(
+                        RequestType.DISCONNECT,
+                        null,
+                        null
+                );
+
+                Request secondRequest = new Request(
+                        RequestType.DISCONNECT,
+                        null,
+                        null
+                );
+
+                firstOutput.writeObject(firstRequest);
+                firstOutput.flush();
+
+                secondOutput.writeObject(secondRequest);
+                secondOutput.flush();
+
+                Response firstResponse = (Response) firstInput.readObject();
+                Response secondResponse = (Response) secondInput.readObject();
+
+                assertEquals(
+                        firstRequest.getRequestId(),
+                        firstResponse.getRequestId()
+                );
+
+                assertEquals(
+                        secondRequest.getRequestId(),
+                        secondResponse.getRequestId()
+                );
+
+                assertEquals(
+                        ResponseStatus.SUCCESS,
+                        firstResponse.getStatus()
+                );
+
+                assertEquals(
+                        ResponseStatus.SUCCESS,
+                        secondResponse.getStatus()
+                );
+            }
+
+        } finally {
+            server.stop();
+            serverThread.join(7000);
+        }
+
+        assertFalse(serverThread.isAlive());
+        assertNull(serverError.get());
+    }
+
     @Test
     void shouldRejectStartingAlreadyRunningServer() throws Exception {
 
