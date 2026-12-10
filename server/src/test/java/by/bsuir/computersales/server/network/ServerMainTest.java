@@ -95,15 +95,28 @@ class ServerMainTest {
                         firstClient.getInputStream()
                 );
 
-                output.writeObject(new HashMap<>());
-                output.flush();
+                // Отправляем запрещённый объект.
+// Сервер может закрыть соединение ещё во время записи,
+// поэтому IOException при отправке здесь допустим.
+                try {
+                    output.writeObject(new HashMap<>());
+                    output.flush();
+                } catch (IOException e) {
+                    // Ожидаемое поведение: сервер мог уже отклонить объект
+                    // и закрыть соединение.
+                }
 
-                // Сервер должен закрыть соединение после ошибки
-                // десериализации запрещённого класса.
-                assertThrows(
+// Сервер должен закрыть соединение после ошибки
+// десериализации запрещённого класса.
+                IOException readException = assertThrows(
                         IOException.class,
                         input::readObject
                 );
+
+// Тайм-аут не считается подтверждением закрытия соединения.
+                if (readException instanceof java.net.SocketTimeoutException) {
+                    fail("Сервер не закрыл соединение после запрещённого объекта");
+                }
             }
 
             // Второе подключение должно успешно обслуживаться.
@@ -268,6 +281,113 @@ class ServerMainTest {
         assertNull(
                 serverError.get(),
                 "Штатная остановка не должна приводить к ошибке"
+        );
+
+        assertEquals(
+                -1,
+                server.getLocalPort(),
+                "После остановки серверный порт должен быть недоступен"
+        );
+    }
+    @Test
+    void shouldCloseActiveClientConnectionsWhenServerStops()
+            throws Exception {
+
+        Path sourceConfig = Path.of("..", "server-test.properties");
+
+        String configuration = Files.readString(sourceConfig)
+                .replace(
+                        "server.port=8080",
+                        "server.port=0"
+                );
+
+        Path testConfigFile = tempDir.resolve(
+                "server-stop-active-client.properties"
+        );
+
+        Files.writeString(testConfigFile, configuration);
+
+        ServerConfig config = ServerConfig.load(testConfigFile);
+        ServerMain server = new ServerMain(config);
+
+        AtomicReference<Throwable> serverError = new AtomicReference<>();
+
+        Thread serverThread = new Thread(() -> {
+            try {
+                server.start();
+            } catch (Throwable exception) {
+                serverError.set(exception);
+            }
+        }, "server-stop-active-client-test");
+
+        try {
+            serverThread.start();
+
+            long deadline = System.currentTimeMillis() + 5000;
+
+            while (server.getLocalPort() < 1
+                    && System.currentTimeMillis() < deadline) {
+
+                if (serverError.get() != null) {
+                    fail("Не удалось запустить сервер", serverError.get());
+                }
+
+                Thread.sleep(50);
+            }
+
+            int port = server.getLocalPort();
+
+            assertTrue(
+                    port > 0,
+                    "Сервер должен запуститься"
+            );
+
+            // Подключаем клиента, но не отправляем ему запрос.
+            try (Socket client = new Socket("127.0.0.1", port)) {
+                client.setSoTimeout(3000);
+
+                ObjectOutputStream output = new ObjectOutputStream(
+                        client.getOutputStream()
+                );
+                output.flush();
+
+                // Создание входного потока завершает рукопожатие
+                // и позволяет серверному обработчику перейти к readObject().
+                ObjectInputStream input = new ObjectInputStream(
+                        client.getInputStream()
+                );
+
+                // Клиент ничего не отправляет.
+                // Останавливаем сервер с активным подключением.
+                server.stop();
+
+                // Сервер должен закрыть клиентский сокет.
+                IOException readException = assertThrows(
+                        IOException.class,
+                        input::readObject,
+                        "Соединение должно закрыться при остановке сервера"
+                );
+
+                assertFalse(
+                        readException instanceof java.net.SocketTimeoutException,
+                        "Ожидалось закрытие соединения, а не тайм-аут"
+                );
+            }
+
+        } finally {
+            // Дополнительная очистка на случай ошибки проверки.
+            server.stop();
+            serverThread.join(7000);
+        }
+
+        assertFalse(
+                serverThread.isAlive(),
+                "Поток сервера должен завершиться после остановки"
+        );
+
+        assertNull(
+                serverError.get(),
+                "Штатная остановка сервера не должна приводить к ошибке"
         );
 
         assertEquals(

@@ -32,7 +32,9 @@ import java.nio.file.Path;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.RejectedExecutionException;
 
 /**
  * Главный класс многопоточного сервера.
@@ -56,6 +58,15 @@ public class ServerMain {
 
     private ServerSocket serverSocket;
     private volatile boolean running;
+
+    /**
+     * Активные клиентские сокеты.
+     *
+     * Нужны для принудительного закрытия подключений
+     * при остановке сервера.
+     */
+    private final Set<Socket> activeClientSockets =
+            ConcurrentHashMap.newKeySet();
 
     /**
      * Создаёт сервер и необходимые компоненты приложения.
@@ -177,20 +188,65 @@ public class ServerMain {
                                 + clientSocket.getRemoteSocketAddress()
                 );
 
-                // Передаём клиенту общий сервис авторизации.
-                // Каждый ClientHandler работает в отдельном потоке.
-                clientPool.execute(
-                        new ClientHandler(
-                                clientSocket,
-                                authService,
-                                productDao,
-                                customerDao,
-                                userDao,
-                                saleService,
-                                installmentService,
-                                paymentService
-                        )
-                );
+// Регистрируем подключение.
+                activeClientSockets.add(clientSocket);
+
+// Если сервер уже останавливается,
+// закрываем новое подключение.
+                if (!running) {
+                    activeClientSockets.remove(clientSocket);
+
+                    try {
+                        clientSocket.close();
+                    } catch (IOException e) {
+                        System.err.println(
+                                "Ошибка закрытия клиентского сокета: "
+                                        + e.getMessage()
+                        );
+                    }
+
+                    break;
+                }
+
+                try {
+                    // Каждый клиент обрабатывается в отдельном потоке.
+                    clientPool.execute(() -> {
+                        try {
+                            new ClientHandler(
+                                    clientSocket,
+                                    authService,
+                                    productDao,
+                                    customerDao,
+                                    userDao,
+                                    saleService,
+                                    installmentService,
+                                    paymentService
+                            ).run();
+
+                        } finally {
+                            // Удаляем подключение после завершения обработки.
+                            activeClientSockets.remove(clientSocket);
+                        }
+                    });
+
+                } catch (RejectedExecutionException e) {
+                    activeClientSockets.remove(clientSocket);
+
+                    try {
+                        clientSocket.close();
+                    } catch (IOException closeException) {
+                        System.err.println(
+                                "Ошибка закрытия клиентского сокета: "
+                                        + closeException.getMessage()
+                        );
+                    }
+
+                    // При штатной остановке отказ пула ожидаем.
+                    // В остальных случаях передаём ошибку дальше.
+                    if (running) {
+                        throw e;
+                    }
+                }
             }
 
         } catch (IOException e) {
@@ -230,6 +286,19 @@ public class ServerMain {
             } catch (IOException e) {
                 System.err.println(
                         "Ошибка закрытия серверного сокета: "
+                                + e.getMessage()
+                );
+            }
+        }
+        // Закрываем все активные клиентские соединения.
+        // Это разблокирует ClientHandler, ожидающие запросы
+        // от клиентов в readObject().
+        for (Socket clientSocket : activeClientSockets) {
+            try {
+                clientSocket.close();
+            } catch (IOException e) {
+                System.err.println(
+                        "Ошибка закрытия клиентского соединения: "
                                 + e.getMessage()
                 );
             }
