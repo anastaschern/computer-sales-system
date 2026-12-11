@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import java.util.Set;
 
 class AccessPolicyTest {
 
@@ -115,5 +116,38 @@ class AccessPolicyTest {
                         null
                 )
         );
+    }
+    @Test
+    void shouldDenyEveryNotImplementedOperationForAllRoles() {
+        Set<RequestType> implementedRequests = Set.of(
+                RequestType.GET_PRODUCTS,
+                RequestType.GET_PRODUCT_BY_ID,
+                RequestType.GET_CUSTOMERS,
+                RequestType.GET_CUSTOMER_BY_ID,
+                RequestType.GET_SALES,
+                RequestType.GET_SALE_BY_ID,
+                RequestType.CREATE_SALE,
+                RequestType.CREATE_INSTALLMENT_APPLICATION,
+                RequestType.GET_INSTALLMENT_APPLICATIONS,
+                RequestType.GET_INSTALLMENT_APPLICATION_BY_ID,
+                RequestType.REVIEW_APPLICATION,
+                RequestType.GET_PAYMENT_SCHEDULE,
+                RequestType.REGISTER_PAYMENT,
+                RequestType.GET_PAYMENTS
+        );
+
+        for (RequestType requestType : RequestType.values()) {
+            if (implementedRequests.contains(requestType)) {
+                continue;
+            }
+
+            for (RoleType roleType : RoleType.values()) {
+                assertFalse(
+                        AccessPolicy.isAllowed(requestType, roleType),
+                        () -> "Нереализованная операция не должна быть разрешена: "
+                                + roleType + " -> " + requestType
+                );
+            }
+        }
     }
 }
