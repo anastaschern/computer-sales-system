@@ -241,10 +241,25 @@ class ClientHandlerSaleTest {
                 paymentScheduleDao,
                 paymentDao,
                 saleDao,
-                ServerConfig.load(
-                        Path.of("..", "server-test.properties")
-                )
+                loadUnitTestConfig()
         );
+    }
+    private static ServerConfig loadUnitTestConfig() {
+        try {
+            Path configPath = Path.of(
+                    ClientHandlerSaleTest.class
+                            .getResource("/server-unit-test.properties")
+                            .toURI()
+            );
+
+            return ServerConfig.load(configPath);
+
+        } catch (Exception exception) {
+            throw new IllegalStateException(
+                    "Не удалось загрузить конфигурацию модульного теста",
+                    exception
+            );
+        }
     }
     private TestConnection openConnection() throws Exception {
         return openConnection(new AtomicReference<>());

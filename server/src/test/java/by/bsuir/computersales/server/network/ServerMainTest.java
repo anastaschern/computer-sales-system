@@ -6,8 +6,12 @@ import by.bsuir.computersales.common.protocol.RequestType;
 import by.bsuir.computersales.common.protocol.Response;
 import by.bsuir.computersales.common.protocol.ResponseStatus;
 import by.bsuir.computersales.server.config.ServerConfig;
+import by.bsuir.computersales.server.database.DatabaseManager;
+import by.bsuir.computersales.server.testutil.DatabaseTestSupport;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.AfterAll;
 
 import java.net.ServerSocket;
 import java.io.IOException;
@@ -22,7 +26,20 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ServerMainTest {
+    private static DatabaseManager testDatabaseManager;
 
+    @BeforeAll
+    static void requireTestDatabase() {
+        testDatabaseManager =
+                DatabaseTestSupport.createDatabaseManagerOrSkip();
+    }
+
+    @AfterAll
+    static void closeTestDatabase() {
+        if (testDatabaseManager != null) {
+            testDatabaseManager.close();
+        }
+    }
     @TempDir
     Path tempDir;
 

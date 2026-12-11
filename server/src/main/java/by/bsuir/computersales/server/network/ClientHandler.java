@@ -52,6 +52,8 @@ import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.net.Socket;
 import java.net.SocketException;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import java.util.Objects;
 
 /**
@@ -61,6 +63,9 @@ import java.util.Objects;
  * в отдельном потоке серверного пула.
  */
 public class ClientHandler implements Runnable {
+
+    private static final Logger LOGGER =
+            Logger.getLogger(ClientHandler.class.getName());
 
     private static final long MAX_DEPTH = 20;
     private static final long MAX_REFERENCES = 1_000;
@@ -189,10 +194,7 @@ public class ClientHandler implements Runnable {
         ) {
             input.setObjectInputFilter(createInputFilter());
 
-            System.out.println(
-                    "Начата обработка клиента: "
-                            + socket.getRemoteSocketAddress()
-            );
+            LOGGER.log(Level.INFO, "Client connection opened: {0}", socket.getRemoteSocketAddress());
 
             while (running && !socket.isClosed()) {
                 Object receivedObject;
@@ -219,24 +221,30 @@ public class ClientHandler implements Runnable {
             }
 
         } catch (InvalidClassException e) {
-            System.err.println(
-                    "Отклонён недопустимый объект от клиента: "
-                            + e.getMessage()
+            LOGGER.log(
+                    Level.WARNING,
+                    "Rejected unsupported serialized object from client",
+                    e
             );
         } catch (IOException e) {
-            System.err.println(
-                    "Ошибка соединения с клиентом: "
-                            + e.getMessage()
+            LOGGER.log(
+                    Level.FINE,
+                    "Client connection closed or interrupted",
+                    e
             );
         } catch (ClassNotFoundException e) {
-            System.err.println(
-                    "Получен неизвестный класс объекта."
+            LOGGER.log(
+                    Level.WARNING,
+                    "Received an object of an unknown class",
+                    e
             );
         } finally {
             running = false;
 
-            System.out.println(
-                    "Соединение с клиентом закрыто."
+            LOGGER.log(
+                    Level.INFO,
+                    "Client connection closed: {0}",
+                    clientSocket.getRemoteSocketAddress()
             );
         }
     }
@@ -336,6 +344,12 @@ public class ClientHandler implements Runnable {
             };
 
         } catch (AuthenticationException e) {
+            if (request.getType() == RequestType.LOGIN) {
+                LOGGER.log(
+                        Level.WARNING,
+                        "Неудачная попытка авторизации."
+                );
+            }
             if (e.getErrorCode() == ErrorCode.AUTHENTICATION_REQUIRED) {
                 return Response.unauthorized(
                         request.getRequestId(),
@@ -357,11 +371,12 @@ public class ClientHandler implements Runnable {
                     e.getMessage()
             );
         } catch (RuntimeException e) {
-            System.err.println(
-                    "Непредвиденная ошибка при обработке запроса: "
-                            + request.getType()
+            LOGGER.log(
+                    Level.SEVERE,
+                    "Unexpected error while processing request: "
+                            + request.getType(),
+                    e
             );
-            e.printStackTrace(System.err);
 
             return Response.error(
                     request.getRequestId(),
@@ -451,6 +466,11 @@ public class ClientHandler implements Runnable {
 
         // Проверяем права централизованно.
         if (!AccessPolicy.isAllowed(request.getType(), roleType)) {
+            LOGGER.log(
+                    Level.WARNING,
+                    "Отказано в доступе. Пользователь ID: {0}, роль: {1}, запрос: {2}",
+                    new Object[]{authenticatedUserId, roleType, request.getType()}
+            );
             return Response.error(
                     request.getRequestId(),
                     ErrorCode.ACCESS_DENIED,

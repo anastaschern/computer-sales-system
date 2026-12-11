@@ -35,6 +35,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
  * Главный класс многопоточного сервера.
@@ -44,6 +46,9 @@ import java.util.concurrent.RejectedExecutionException;
  * пользователей и приём клиентских подключений.
  */
 public class ServerMain {
+
+    private static final Logger LOGGER =
+            Logger.getLogger(ServerMain.class.getName());
 
     private final CustomerDao customerDao;
     private final ServerConfig config;
@@ -167,15 +172,11 @@ public class ServerMain {
 
         running = true;
 
-        System.out.println("Сервер запущен.");
-        System.out.println(
-                "Адрес: " + config.getServerHost()
-        );
-        System.out.println(
-                "Порт: " + config.getServerPort()
-        );
-        System.out.println(
-                "Размер пула потоков: "
+        LOGGER.info(
+                "Сервер запущен. Адрес: "
+                        + config.getServerHost()
+                        + ", порт: " + serverSocket.getLocalPort()
+                        + ", размер пула потоков: "
                         + config.getThreadPoolSize()
         );
 
@@ -183,25 +184,23 @@ public class ServerMain {
             while (running) {
                 Socket clientSocket = serverSocket.accept();
 
-                System.out.println(
+                LOGGER.info(
                         "Подключился клиент: "
                                 + clientSocket.getRemoteSocketAddress()
                 );
 
-// Регистрируем подключение.
                 activeClientSockets.add(clientSocket);
 
-// Если сервер уже останавливается,
-// закрываем новое подключение.
                 if (!running) {
                     activeClientSockets.remove(clientSocket);
 
                     try {
                         clientSocket.close();
                     } catch (IOException e) {
-                        System.err.println(
-                                "Ошибка закрытия клиентского сокета: "
-                                        + e.getMessage()
+                        LOGGER.log(
+                                Level.WARNING,
+                                "Ошибка закрытия клиентского сокета",
+                                e
                         );
                     }
 
@@ -209,7 +208,6 @@ public class ServerMain {
                 }
 
                 try {
-                    // Каждый клиент обрабатывается в отдельном потоке.
                     clientPool.execute(() -> {
                         try {
                             new ClientHandler(
@@ -224,7 +222,6 @@ public class ServerMain {
                             ).run();
 
                         } finally {
-                            // Удаляем подключение после завершения обработки.
                             activeClientSockets.remove(clientSocket);
                         }
                     });
@@ -235,14 +232,13 @@ public class ServerMain {
                     try {
                         clientSocket.close();
                     } catch (IOException closeException) {
-                        System.err.println(
-                                "Ошибка закрытия клиентского сокета: "
-                                        + closeException.getMessage()
+                        LOGGER.log(
+                                Level.WARNING,
+                                "Ошибка закрытия клиентского сокета",
+                                closeException
                         );
                     }
 
-                    // При штатной остановке отказ пула ожидаем.
-                    // В остальных случаях передаём ошибку дальше.
                     if (running) {
                         throw e;
                     }
@@ -250,11 +246,12 @@ public class ServerMain {
             }
 
         } catch (IOException e) {
-            // Ошибка запуска или неожиданная ошибка работы сервера
-            // должна передаваться вызывающему коду.
-            // Исключение при закрытии сокета во время штатной остановки
-            // не считается ошибкой.
             if (running || serverSocket == null || !serverSocket.isClosed()) {
+                LOGGER.log(
+                        Level.SEVERE,
+                        "Ошибка запуска или работы сервера",
+                        e
+                );
                 throw e;
             }
 
@@ -262,6 +259,7 @@ public class ServerMain {
             stop();
         }
     }
+
     /**
      * Возвращает фактический порт, на котором работает сервер.
      *
@@ -274,6 +272,7 @@ public class ServerMain {
 
         return serverSocket.getLocalPort();
     }
+
     /**
      * Останавливает сервер и освобождает ресурсы.
      */
@@ -284,22 +283,22 @@ public class ServerMain {
             try {
                 serverSocket.close();
             } catch (IOException e) {
-                System.err.println(
-                        "Ошибка закрытия серверного сокета: "
-                                + e.getMessage()
+                LOGGER.log(
+                        Level.WARNING,
+                        "Ошибка закрытия серверного сокета",
+                        e
                 );
             }
         }
-        // Закрываем все активные клиентские соединения.
-        // Это разблокирует ClientHandler, ожидающие запросы
-        // от клиентов в readObject().
+
         for (Socket clientSocket : activeClientSockets) {
             try {
                 clientSocket.close();
             } catch (IOException e) {
-                System.err.println(
-                        "Ошибка закрытия клиентского соединения: "
-                                + e.getMessage()
+                LOGGER.log(
+                        Level.WARNING,
+                        "Ошибка закрытия клиентского соединения",
+                        e
                 );
             }
         }
@@ -311,15 +310,19 @@ public class ServerMain {
                 clientPool.shutdownNow();
             }
         } catch (InterruptedException e) {
+            LOGGER.log(
+                    Level.WARNING,
+                    "Ожидание завершения клиентских потоков прервано",
+                    e
+            );
             clientPool.shutdownNow();
             Thread.currentThread().interrupt();
         }
 
         databaseManager.close();
 
-        System.out.println("Сервер остановлен.");
+        LOGGER.info("Сервер остановлен.");
     }
-
     /**
      * Точка входа в приложение.
      *
@@ -343,12 +346,11 @@ public class ServerMain {
             server.start();
 
         } catch (Exception e) {
-            System.err.println(
-                    "Не удалось запустить сервер: "
-                            + e.getMessage()
+            LOGGER.log(
+                    Level.SEVERE,
+                    "Не удалось запустить сервер",
+                    e
             );
-
-            e.printStackTrace();
         }
     }
 }

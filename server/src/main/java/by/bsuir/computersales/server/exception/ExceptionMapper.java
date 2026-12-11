@@ -5,10 +5,16 @@ import by.bsuir.computersales.common.protocol.ErrorCode;
 import by.bsuir.computersales.common.protocol.Request;
 import by.bsuir.computersales.common.protocol.Response;
 
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
 /**
  * Преобразует исключения приложения в ответы сервера.
  */
 public final class ExceptionMapper {
+
+    private static final Logger LOGGER =
+            Logger.getLogger(ExceptionMapper.class.getName());
 
     private ExceptionMapper() {
         // Запрещаем создание экземпляров класса.
@@ -47,6 +53,12 @@ public final class ExceptionMapper {
 
             // Внутренние ошибки не раскрывают подробности клиенту.
             if (appException.getErrorCode() == ErrorCode.INTERNAL) {
+                LOGGER.log(
+                        Level.SEVERE,
+                        "Внутренняя ошибка приложения при обработке запроса: "
+                                + request.getType(),
+                        appException
+                );
                 return Response.error(
                         request.getRequestId(),
                         ErrorCode.INTERNAL,
@@ -62,6 +74,12 @@ public final class ExceptionMapper {
         }
 
         // Неизвестные исключения также скрывают внутренние подробности.
+        LOGGER.log(
+                Level.SEVERE,
+                "Непредвиденная ошибка при обработке запроса: "
+                        + request.getType(),
+                exception
+        );
         return Response.error(
                 request.getRequestId(),
                 ErrorCode.INTERNAL,

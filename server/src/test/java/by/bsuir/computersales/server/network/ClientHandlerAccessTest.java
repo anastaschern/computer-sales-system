@@ -383,28 +383,20 @@ class ClientHandlerAccessTest {
         @Override
         public void close() throws Exception {
             try {
-                if (clientSocket.isConnected()
-                        && !clientSocket.isClosed()
-                        && handlerThread.isAlive()) {
-
-                    send(
-                            new Request(
-                                    RequestType.DISCONNECT,
-                                    null,
-                                    null
-                            )
-                    );
-                }
-            } finally {
                 clientSocket.close();
+            } finally {
                 handlerThread.join(3000);
 
                 if (handlerThread.isAlive()) {
                     handlerThread.interrupt();
+                    handlerThread.join(1000);
                 }
             }
         }
     }
+
+
+
     @Test
     void shouldReturnInternalAndKeepConnectionOpenAfterUnexpectedException()
             throws Exception {
