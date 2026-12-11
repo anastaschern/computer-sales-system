@@ -10,7 +10,9 @@ import org.junit.jupiter.api.Test;
 import by.bsuir.computersales.common.dto.CreateSaleData;
 import by.bsuir.computersales.common.dto.SaleItemData;
 import by.bsuir.computersales.common.model.PaymentType;
+import by.bsuir.computersales.common.model.RoleType;
 
+import java.net.SocketTimeoutException;
 import java.io.Serializable;
 import java.util.List;
 import java.util.HashMap;
@@ -26,6 +28,105 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class ClientHandlerTest {
+
+    /**
+     * Проверяет, что разрешённое перечисление RoleType
+     * проходит фильтр десериализации.
+     */
+    @Test
+    void shouldAcceptAllowedRoleTypeThroughInputFilter() throws Exception {
+        try (TestConnection connection = openConnection()) {
+
+            Request request = new Request(
+                    RequestType.GET_PRODUCTS,
+                    null,
+                    RoleType.ADMIN
+            );
+
+            connection.output.writeObject(request);
+            connection.output.flush();
+
+            Response response =
+                    (Response) connection.input.readObject();
+
+            assertNotNull(response);
+
+            assertEquals(
+                    request.getRequestId(),
+                    response.getRequestId()
+            );
+
+            assertEquals(
+                    ResponseStatus.ERROR,
+                    response.getStatus()
+            );
+
+            assertEquals(
+                    ErrorCode.BUSINESS_RULE,
+                    response.getErrorCode()
+            );
+
+            Request disconnectRequest = new Request(
+                    RequestType.DISCONNECT,
+                    null,
+                    null
+            );
+
+            connection.output.writeObject(disconnectRequest);
+            connection.output.flush();
+
+            Response disconnectResponse =
+                    (Response) connection.input.readObject();
+
+            assertEquals(
+                    ResponseStatus.SUCCESS,
+                    disconnectResponse.getStatus()
+            );
+
+            connection.handlerThread.join(3000);
+
+            assertFalse(connection.handlerThread.isAlive());
+        }
+    }
+
+    /**
+     * Проверяет отклонение перечисления,
+     * отсутствующего в списке разрешённых типов.
+     */
+    @Test
+    void shouldRejectUnknownEnumThroughInputFilter() throws Exception {
+        try (TestConnection connection = openConnection()) {
+
+            Request request = new Request(
+                    RequestType.GET_PRODUCTS,
+                    null,
+                    UnexpectedTestEnum.VALUE
+            );
+
+            try {
+                connection.output.writeObject(request);
+                connection.output.flush();
+
+                assertThrows(
+                        IOException.class,
+                        () -> connection.input.readObject()
+                );
+            } catch (IOException ignored) {
+                // Сервер мог закрыть соединение во время отправки.
+            }
+
+            connection.handlerThread.join(3000);
+
+            assertFalse(
+                    connection.handlerThread.isAlive(),
+                    "Обработчик должен завершиться после отклонения неизвестного перечисления"
+            );
+        }
+    }
+
+    private enum UnexpectedTestEnum {
+        VALUE
+    }
 
     /**
      * Проверяет обработку запроса на отключение клиента.

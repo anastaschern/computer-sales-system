@@ -241,6 +241,8 @@ public class ClientHandler implements Runnable {
         }
     }
 
+
+
     /**
      * Создаёт фильтр входящих сериализованных объектов.
      */
@@ -261,10 +263,10 @@ public class ClientHandler implements Runnable {
 
             if (serialClass == Request.class
                     || serialClass == RequestType.class
+                    || serialClass == Enum.class
                     || serialClass == String.class
                     || serialClass == java.util.UUID.class
-                    || serialClass == Enum.class
-                    || serialClass.isEnum()
+                    || serialClass == RoleType.class
 
                     || serialClass == LoginRequestData.class
                     || serialClass == CreateUserData.class
@@ -285,6 +287,7 @@ public class ClientHandler implements Runnable {
                     || serialClass == BigDecimal.class
                     || serialClass == BigInteger.class
                     || serialClass == byte[].class
+                    || serialClass == java.io.Serializable[].class
                     || serialClass == java.time.LocalDateTime.class
                     || serialClass.getName().equals("java.time.Ser")
                     || serialClass.getName().equals("java.util.CollSer")
@@ -295,11 +298,11 @@ public class ClientHandler implements Runnable {
                 return ObjectInputFilter.Status.ALLOWED;
             }
 
-
-
             return ObjectInputFilter.Status.REJECTED;
         };
     }
+
+
 
     /**
      * Обрабатывает запрос клиента.
