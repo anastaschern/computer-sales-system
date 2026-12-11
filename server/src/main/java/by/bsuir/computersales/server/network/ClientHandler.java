@@ -1185,12 +1185,17 @@ public class ClientHandler implements Runnable {
      * @param request запрос клиента
      * @return ответ со списком товаров
      */
-    private Response processGetProducts(Request request) {
 
+    private Response processGetProducts(Request request) {
+        if (productDao == null) {
+            return Response.error(
+                    request.getRequestId(),
+                    ErrorCode.INTERNAL,
+                    "Сервис товаров недоступен."
+            );
+        }
 
         List<Product> products = productDao.findAllActive();
-
-
 
         return Response.success(
                 request.getRequestId(),
@@ -1199,13 +1204,23 @@ public class ClientHandler implements Runnable {
         );
     }
 
+
     /**
      * Возвращает товар по его идентификатору.
      *
      * @param request запрос клиента
      * @return ответ с найденным товаром
      */
+
     private Response processGetProductById(Request request) {
+        if (productDao == null) {
+            return Response.error(
+                    request.getRequestId(),
+                    ErrorCode.INTERNAL,
+                    "Сервис товаров недоступен."
+            );
+        }
+
         Object payload = request.getPayload();
 
         if (!(payload instanceof Long productId) || productId <= 0) {
@@ -1228,6 +1243,9 @@ public class ClientHandler implements Runnable {
                         "Товар с указанным идентификатором не найден."
                 ));
     }
+
+
+
     /**
      * Возвращает список покупателей.
      */

@@ -92,6 +92,51 @@ class ClientHandlerAccessTest {
         }
     }
 
+    @Test
+    void shouldReturnInternalWhenProductDaoIsUnavailable()
+            throws Exception {
+
+        try (TestConnection connection = openConnection()) {
+            String token = connection.login("admin");
+
+            Response productsResponse = connection.send(
+                    new Request(
+                            RequestType.GET_PRODUCTS,
+                            token,
+                            null
+                    )
+            );
+
+            assertEquals(
+                    ResponseStatus.ERROR,
+                    productsResponse.getStatus()
+            );
+            assertEquals(
+                    ErrorCode.INTERNAL,
+                    productsResponse.getErrorCode()
+            );
+            assertNull(productsResponse.getPayload());
+
+            Response productResponse = connection.send(
+                    new Request(
+                            RequestType.GET_PRODUCT_BY_ID,
+                            token,
+                            1L
+                    )
+            );
+
+            assertEquals(
+                    ResponseStatus.ERROR,
+                    productResponse.getStatus()
+            );
+            assertEquals(
+                    ErrorCode.INTERNAL,
+                    productResponse.getErrorCode()
+            );
+            assertNull(productResponse.getPayload());
+        }
+    }
+
     private void assertDenied(
             TestConnection connection,
             String token,
