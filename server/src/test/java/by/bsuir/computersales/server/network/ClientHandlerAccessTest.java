@@ -170,6 +170,10 @@ class ClientHandlerAccessTest {
     }
 
     private TestConnection openConnection() throws Exception {
+        return openConnection(false);
+    }
+
+    private TestConnection openConnection(boolean failLogin) throws Exception {
 
         String passwordHash =
                 passwordHasher.hashPassword(PASSWORD);
@@ -244,7 +248,18 @@ class ClientHandlerAccessTest {
                 userDao,
                 passwordHasher,
                 new SessionManager(300)
-        );
+        ) {
+            @Override
+            public LoginResult login(String login, String password) {
+                if (failLogin) {
+                    throw new IllegalStateException(
+                            "Test exception during authentication"
+                    );
+                }
+
+                return super.login(login, password);
+            }
+        };
 
         ServerSocket listener = new ServerSocket(0);
 
@@ -388,6 +403,43 @@ class ClientHandlerAccessTest {
                     handlerThread.interrupt();
                 }
             }
+        }
+    }
+    @Test
+    void shouldReturnInternalAndKeepConnectionOpenAfterUnexpectedException()
+            throws Exception {
+
+        try (TestConnection connection = openConnection(true)) {
+            Response errorResponse = connection.send(
+                    new Request(
+                            RequestType.LOGIN,
+                            null,
+                            new LoginRequestData("admin", PASSWORD)
+                    )
+            );
+
+            assertEquals(
+                    ResponseStatus.ERROR,
+                    errorResponse.getStatus()
+            );
+            assertEquals(
+                    ErrorCode.INTERNAL,
+                    errorResponse.getErrorCode()
+            );
+            assertNull(errorResponse.getPayload());
+
+            Response disconnectResponse = connection.send(
+                    new Request(
+                            RequestType.DISCONNECT,
+                            null,
+                            null
+                    )
+            );
+
+            assertEquals(
+                    ResponseStatus.SUCCESS,
+                    disconnectResponse.getStatus()
+            );
         }
     }
 }

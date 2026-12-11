@@ -356,9 +356,20 @@ public class ClientHandler implements Runnable {
                     e.getErrorCode(),
                     e.getMessage()
             );
+        } catch (RuntimeException e) {
+            System.err.println(
+                    "Непредвиденная ошибка при обработке запроса: "
+                            + request.getType()
+            );
+            e.printStackTrace(System.err);
+
+            return Response.error(
+                    request.getRequestId(),
+                    ErrorCode.INTERNAL,
+                    "Внутренняя ошибка сервера."
+            );
         }
     }
-
     /**
      * Выполняет вход пользователя.
      */
