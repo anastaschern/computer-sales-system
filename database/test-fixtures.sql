@@ -18,7 +18,7 @@ INSERT INTO users (
     user_id, login, password_hash, role_id, is_active
 ) VALUES
     (1, 'admin_test',
-     'pbkdf2-sha256$600000$JNJKsroZw46e7zqnGAXJ5Q==$NwW6C/9jZhyIXdMRo0l1BlOsbpfq3YKJ0yncsp2qV6g=',
+     'pbkdf2-sha256$600000$SQtc/7Yo97vJN4t5MQPMOw==$NZNkkS9zCu+VWDoGtLG7EqjR/CV63GQUgfpbJf6Lito=',
      1, TRUE),
     (2, 'manager_test',
      'pbkdf2-sha256$600000$9uRKwBz+EV8K8D8Ix4xBqA==$WYyqBJhU83gFZN5MoyrMQhQ5lEzn+NyeaQcLI9nJx0o=',

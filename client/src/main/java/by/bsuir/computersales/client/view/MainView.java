@@ -1,6 +1,7 @@
 package by.bsuir.computersales.client.view;
 
 import by.bsuir.computersales.client.service.ClientAuthService;
+
 import by.bsuir.computersales.common.model.Product;
 import by.bsuir.computersales.common.model.ProductType;
 import by.bsuir.computersales.common.model.User;
@@ -44,7 +45,9 @@ public class MainView extends BorderPane {
     private final ObservableList<Product> products;
     private final FilteredList<Product> filteredProducts;
     private final Button createSaleButton;
+    private final Button auditLogButton;
     private final boolean canCreateSales;
+    private final boolean canViewAuditLog;
     private final TextField searchField;
     private final Button refreshButton;
     private final Button logoutButton;
@@ -67,7 +70,11 @@ public class MainView extends BorderPane {
         canCreateSales = user.getRole() != null
                 && user.getRole().getRoleType() == RoleType.SALES_MANAGER;
 
+        canViewAuditLog = user.getRole() != null
+                && user.getRole().getRoleType() == RoleType.ADMIN;
+
         createSaleButton = new Button("Оформить продажу");
+        auditLogButton = new Button("Журнал аудита");
         products = FXCollections.observableArrayList();
         filteredProducts = new FilteredList<>(products, product -> true);
 
@@ -133,16 +140,23 @@ public class MainView extends BorderPane {
 
         refreshButton.setOnAction(event -> loadProducts());
         createSaleButton.setOnAction(event -> openSaleDialog());
+        auditLogButton.setOnAction(event -> openAuditLogDialog());
 
         if (!canCreateSales) {
             createSaleButton.setVisible(false);
             createSaleButton.setManaged(false);
         }
+
+        if (!canViewAuditLog) {
+            auditLogButton.setVisible(false);
+            auditLogButton.setManaged(false);
+        }
         HBox toolbar = new HBox(
                 10,
                 searchField,
                 refreshButton,
-                createSaleButton
+                createSaleButton,
+                auditLogButton
         );
         toolbar.setAlignment(Pos.CENTER_LEFT);
         HBox.setHgrow(searchField, Priority.ALWAYS);
@@ -302,6 +316,19 @@ public class MainView extends BorderPane {
         return value != null
                 && value.toLowerCase(Locale.ROOT).contains(query);
     }
+    /**
+     * Открывает окно просмотра журнала аудита.
+     */
+    private void openAuditLogDialog() {
+        AuditLogDialog dialog = new AuditLogDialog(authService);
+
+        if (getScene() != null) {
+            dialog.initOwner(getScene().getWindow());
+        }
+
+        dialog.showAndWait();
+    }
+
     /**
      * Открывает окно оформления продажи.
      */

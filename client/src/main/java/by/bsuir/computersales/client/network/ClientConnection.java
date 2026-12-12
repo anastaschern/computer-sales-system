@@ -12,7 +12,8 @@ import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.net.InetSocketAddress;
 import java.net.Socket;
-
+import java.util.logging.Level;
+import java.util.logging.Logger;
 /**
  * Управляет сетевым соединением клиентского приложения с сервером.
  *
@@ -23,6 +24,9 @@ import java.net.Socket;
  * - корректное завершение соединения.
  */
 public class ClientConnection implements AutoCloseable {
+
+    private static final Logger LOGGER =
+            Logger.getLogger(ClientConnection.class.getName());
 
     private static final int CONNECTION_TIMEOUT = 5000;
 
@@ -177,9 +181,10 @@ public class ClientConnection implements AutoCloseable {
                 sendRequest(request);
 
             } catch (IOException | ClassNotFoundException e) {
-                System.err.println(
-                        "Ошибка при завершении соединения: "
-                                + e.getMessage()
+                LOGGER.log(
+                        Level.WARNING,
+                        "Ошибка при завершении соединения",
+                        e
                 );
 
             } finally {
@@ -194,17 +199,42 @@ public class ClientConnection implements AutoCloseable {
      * Создаёт фильтр десериализации входящих объектов.
      */
     private ObjectInputFilter createInputFilter() {
+        // Начальные значения счётчиков для текущего корневого объекта.
+        long[] startReferences = {0};
+        long[] startBytes = {0};
+
         return filterInfo -> {
-            // Ограничиваем размер и сложность входящего потока.
+            Class<?> serialClass = filterInfo.serialClass();
+
+            // Каждый новый корневой объект начинает отдельный отсчёт.
+            if (filterInfo.depth() == 1 && serialClass != null) {
+                startReferences[0] = filterInfo.references();
+                startBytes[0] = filterInfo.streamBytes();
+            }
+
+            long currentReferences =
+                    filterInfo.references() - startReferences[0];
+
+            long currentBytes =
+                    filterInfo.streamBytes() - startBytes[0];
+
+            // Ограничиваем сложность текущего объекта, а не всего соединения.
             if (filterInfo.depth() > MAX_DEPTH
-                    || filterInfo.references() > MAX_REFERENCES
-                    || filterInfo.streamBytes() > MAX_BYTES
+                    || currentReferences > MAX_REFERENCES
+                    || currentBytes > MAX_BYTES
                     || filterInfo.arrayLength() > MAX_ARRAY_LENGTH) {
+
+                LOGGER.warning(
+                        "Отклонён входящий объект: depth=" + filterInfo.depth()
+                                + ", references=" + currentReferences
+                                + ", bytes=" + currentBytes
+                                + ", arrayLength=" + filterInfo.arrayLength()
+                                + ", class="
+                                + (serialClass == null ? "null" : serialClass.getName())
+                );
 
                 return ObjectInputFilter.Status.REJECTED;
             }
-
-            Class<?> serialClass = filterInfo.serialClass();
 
             if (serialClass == null) {
                 return ObjectInputFilter.Status.UNDECIDED;
@@ -240,7 +270,10 @@ public class ClientConnection implements AutoCloseable {
                 return ObjectInputFilter.Status.ALLOWED;
             }
 
-            // Все остальные классы запрещены.
+            LOGGER.warning(
+                    "Отклонён класс при десериализации: " + className
+            );
+
             return ObjectInputFilter.Status.REJECTED;
         };
     }
@@ -255,9 +288,10 @@ public class ClientConnection implements AutoCloseable {
                 input.close();
             }
         } catch (IOException e) {
-            System.err.println(
-                    "Ошибка закрытия входящего потока: "
-                            + e.getMessage()
+            LOGGER.log(
+                    Level.WARNING,
+                    "Ошибка закрытия входящего потока",
+                    e
             );
         }
 
@@ -266,9 +300,10 @@ public class ClientConnection implements AutoCloseable {
                 output.close();
             }
         } catch (IOException e) {
-            System.err.println(
-                    "Ошибка закрытия исходящего потока: "
-                            + e.getMessage()
+            LOGGER.log(
+                    Level.WARNING,
+                    "Ошибка закрытия исходящего потока",
+                    e
             );
         }
 
@@ -277,9 +312,10 @@ public class ClientConnection implements AutoCloseable {
                 socket.close();
             }
         } catch (IOException e) {
-            System.err.println(
-                    "Ошибка закрытия сокета: "
-                            + e.getMessage()
+            LOGGER.log(
+                    Level.WARNING,
+                    "Ошибка закрытия сокета",
+                    e
             );
         }
 
