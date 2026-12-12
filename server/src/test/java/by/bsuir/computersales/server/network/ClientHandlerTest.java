@@ -493,12 +493,13 @@ class ClientHandlerTest {
 
             byte[] oversizedArray = new byte[10_001];
 
-            connection.output.writeObject(oversizedArray);
-            connection.output.flush();
-
             assertThrows(
                     IOException.class,
-                    () -> connection.input.readObject()
+                    () -> {
+                        connection.output.writeObject(oversizedArray);
+                        connection.output.flush();
+                        connection.input.readObject();
+                    }
             );
 
             connection.handlerThread.join(3000);

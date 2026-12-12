@@ -160,13 +160,6 @@ class AccessPolicyTest {
                         RoleType.ADMIN
                 )
         );
-
-        assertFalse(
-                AccessPolicy.isAllowed(
-                        RequestType.CANCEL_SALE,
-                        RoleType.ADMIN
-                )
-        );
     }
 
     @Test

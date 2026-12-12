@@ -32,7 +32,7 @@ public enum RequestType {
     GET_SALES,
     GET_SALE_BY_ID,
     CREATE_SALE,
-    CANCEL_SALE,
+
 
     // Рассрочка
     CREATE_INSTALLMENT_APPLICATION,
