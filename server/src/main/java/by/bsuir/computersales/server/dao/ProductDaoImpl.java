@@ -338,8 +338,8 @@ public class ProductDaoImpl implements ProductDao {
 
         } catch (SQLException exception) {
             throw new DataAccessException(
-                    "Не удалось получить идентификатор созданного товара",
-                    new SQLException("INSERT не вернул идентификатор товара")
+                    "Не удалось выполнить операцию: " + operation,
+                    exception
             );
         }
     }
