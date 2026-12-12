@@ -50,6 +50,8 @@ import by.bsuir.computersales.server.exception.ValidationException;
 import by.bsuir.computersales.server.security.AccessPolicy;
 import by.bsuir.computersales.common.dto.UpdateUserData;
 import by.bsuir.computersales.server.service.UserService;
+import by.bsuir.computersales.server.service.AuditService;
+import by.bsuir.computersales.common.model.AuditEvent;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -97,6 +99,7 @@ public class ClientHandler implements Runnable {
     private final ProductService productService;
     private final CategoryService categoryService;
     private final UserService userService;
+    private final AuditService auditService;
 
     private volatile boolean running = true;
 
@@ -257,6 +260,8 @@ public class ClientHandler implements Runnable {
     /**
      * Полный конструктор со всеми DAO и сервисами,
      * включая сервис управления пользователями.
+     *
+     * Сохранён для совместимости со старыми вызовами.
      */
     public ClientHandler(
             Socket clientSocket,
@@ -271,6 +276,41 @@ public class ClientHandler implements Runnable {
             ProductService productService,
             CategoryService categoryService,
             UserService userService
+    ) {
+        this(
+                clientSocket,
+                authService,
+                productDao,
+                customerDao,
+                userDao,
+                saleService,
+                installmentService,
+                paymentService,
+                customerService,
+                productService,
+                categoryService,
+                userService,
+                null
+        );
+    }
+
+    /**
+     * Полный конструктор со всеми сервисами приложения.
+     */
+    public ClientHandler(
+            Socket clientSocket,
+            AuthService authService,
+            ProductDao productDao,
+            CustomerDao customerDao,
+            UserDao userDao,
+            SaleService saleService,
+            InstallmentService installmentService,
+            PaymentService paymentService,
+            CustomerService customerService,
+            ProductService productService,
+            CategoryService categoryService,
+            UserService userService,
+            AuditService auditService
     ) {
         if (clientSocket == null) {
             throw new IllegalArgumentException(
@@ -290,6 +330,7 @@ public class ClientHandler implements Runnable {
         this.productService = productService;
         this.categoryService = categoryService;
         this.userService = userService;
+        this.auditService = auditService;
     }
 
     @Override
@@ -518,6 +559,16 @@ public class ClientHandler implements Runnable {
                 loginData.password()
         );
 
+        Long userId = loginResult.user().getUserId();
+
+        publishAuditEvent(
+                userId,
+                "LOGIN",
+                "USER",
+                userId,
+                "Успешная авторизация пользователя."
+        );
+
         return Response.success(
                 request.getRequestId(),
                 "Авторизация выполнена успешно.",
@@ -538,8 +589,17 @@ public class ClientHandler implements Runnable {
             );
         }
 
-        authService.getAuthenticatedUserId(sessionToken);
+        Long userId = authService.getAuthenticatedUserId(sessionToken);
+
         authService.logout(sessionToken);
+
+        publishAuditEvent(
+                userId,
+                "LOGOUT",
+                "USER",
+                userId,
+                "Пользователь завершил сеанс."
+        );
 
         return Response.success(
                 request.getRequestId(),
@@ -547,7 +607,43 @@ public class ClientHandler implements Runnable {
                 null
         );
     }
+    /**
+     * Публикует событие аудита.
+     *
+     * Ошибка записи в журнал не должна отменять
+     * уже успешно выполненную авторизацию или выход.
+     */
+    private void publishAuditEvent(
+            Long userId,
+            String action,
+            String entityType,
+            Long entityId,
+            String details
+    ) {
+        if (auditService == null) {
+            LOGGER.warning(
+                    "Событие аудита не записано: сервис аудита недоступен."
+            );
+            return;
+        }
 
+        try {
+            auditService.publishEvent(
+                    userId,
+                    action,
+                    entityType,
+                    entityId,
+                    details
+            );
+        } catch (RuntimeException exception) {
+            LOGGER.log(
+                    Level.SEVERE,
+                    "Не удалось записать событие аудита. Действие: " + action
+                            + ", пользователь ID: " + userId,
+                    exception
+            );
+        }
+    }
     /**
      * Проверяет авторизацию перед обработкой остальных запросов.
      *
@@ -600,25 +696,25 @@ public class ClientHandler implements Runnable {
             case GET_PRODUCT_BY_ID ->
                     processGetProductById(request);
             case CREATE_PRODUCT ->
-                    processCreateProduct(request);
+                    processCreateProduct(request, authenticatedUserId);
             case UPDATE_PRODUCT ->
-                    processUpdateProduct(request);
+                    processUpdateProduct(request, authenticatedUserId);
             case DEACTIVATE_PRODUCT ->
-                    processDeactivateProduct(request);
+                    processDeactivateProduct(request, authenticatedUserId);
             case GET_CATEGORIES ->
                     processGetCategories(request);
             case CREATE_CATEGORY ->
-                    processCreateCategory(request);
+                    processCreateCategory(request, authenticatedUserId);
             case UPDATE_CATEGORY ->
-                    processUpdateCategory(request);
+                    processUpdateCategory(request, authenticatedUserId);
             case GET_CUSTOMERS ->
                     processGetCustomers(request);
             case GET_CUSTOMER_BY_ID ->
                     processGetCustomerById(request);
             case CREATE_CUSTOMER ->
-                    processCreateCustomer(request);
+                    processCreateCustomer(request, authenticatedUserId);
             case UPDATE_CUSTOMER ->
-                    processUpdateCustomer(request);
+                    processUpdateCustomer(request, authenticatedUserId);
             case GET_SALES ->
                     processGetSales(request, authenticatedUser);
             case GET_SALE_BY_ID ->
@@ -643,9 +739,10 @@ public class ClientHandler implements Runnable {
                     processGetPayments(request, authenticatedUser);
             case GET_USERS -> processGetUsers(request);
             case GET_USER_BY_ID -> processGetUserById(request);
-            case CREATE_USER -> processCreateUser(request);
-            case UPDATE_USER -> processUpdateUser(request);
-            case BLOCK_USER -> processBlockUser(request);
+            case CREATE_USER -> processCreateUser(request, authenticatedUserId);
+            case UPDATE_USER -> processUpdateUser(request, authenticatedUserId);
+            case BLOCK_USER -> processBlockUser(request, authenticatedUserId);
+            case GET_AUDIT_LOG -> processGetAuditLog(request);
 
             default -> Response.error(
                     request.getRequestId(),
@@ -756,6 +853,14 @@ public class ClientHandler implements Runnable {
                 saleData
         );
 
+        publishAuditEvent(
+                authenticatedUserId,
+                "CREATE_SALE",
+                "SALE",
+                saleId,
+                "Создана новая продажа."
+        );
+
         return Response.success(
                 request.getRequestId(),
                 "Продажа успешно создана.",
@@ -823,6 +928,14 @@ public class ClientHandler implements Runnable {
                 data.saleId(),
                 data.termMonths(),
                 data.downPaymentAmount()
+        );
+
+        publishAuditEvent(
+                authenticatedUserId,
+                "CREATE_INSTALLMENT_APPLICATION",
+                "INSTALLMENT_APPLICATION",
+                applicationId,
+                "Создана заявка на рассрочку."
         );
 
         return Response.success(
@@ -919,6 +1032,7 @@ public class ClientHandler implements Runnable {
                 application
         );
     }
+
     /**
      * Рассматривает заявку от имени авторизованного специалиста.
      */
@@ -952,12 +1066,21 @@ public class ClientHandler implements Runnable {
                         reviewer
                 );
 
+        publishAuditEvent(
+                authenticatedUserId,
+                "REVIEW_APPLICATION",
+                "INSTALLMENT_APPLICATION",
+                data.applicationId(),
+                "Сохранено решение по заявке на рассрочку."
+        );
+
         return Response.success(
                 request.getRequestId(),
                 "Решение по заявке успешно сохранено.",
                 application
         );
     }
+
 
     /**
      * Возвращает график платежей по заявке.
@@ -1111,6 +1234,14 @@ public class ClientHandler implements Runnable {
                 paymentService.registerPayment(payment, operator);
             }
         }
+
+        publishAuditEvent(
+                authenticatedUserId,
+                "REGISTER_PAYMENT",
+                "PAYMENT",
+                payment.getPaymentId(),
+                "Зарегистрирован платёж по продаже."
+        );
 
         return Response.success(
                 request.getRequestId(),
@@ -1474,7 +1605,10 @@ public class ClientHandler implements Runnable {
     /**
      * Создаёт нового покупателя.
      */
-    private Response processCreateCustomer(Request request) {
+    private Response processCreateCustomer(
+            Request request,
+            Long authenticatedUserId
+    ) {
         if (customerService == null) {
             return Response.error(
                     request.getRequestId(),
@@ -1494,6 +1628,13 @@ public class ClientHandler implements Runnable {
         }
 
         Customer customer = customerService.createCustomer(data);
+        publishAuditEvent(
+                authenticatedUserId,
+                "CREATE_CUSTOMER",
+                "CUSTOMER",
+                customer.getCustomerId(),
+                "Создан новый покупатель."
+        );
 
         return Response.success(
                 request.getRequestId(),
@@ -1505,7 +1646,10 @@ public class ClientHandler implements Runnable {
     /**
      * Обновляет данные существующего покупателя.
      */
-    private Response processUpdateCustomer(Request request) {
+    private Response processUpdateCustomer(
+            Request request,
+            Long authenticatedUserId
+    ){
         if (customerService == null) {
             return Response.error(
                     request.getRequestId(),
@@ -1525,6 +1669,13 @@ public class ClientHandler implements Runnable {
         }
 
         Customer customer = customerService.updateCustomer(data);
+        publishAuditEvent(
+                authenticatedUserId,
+                "UPDATE_CUSTOMER",
+                "CUSTOMER",
+                customer.getCustomerId(),
+                "Обновлены данные покупателя."
+        );
 
         return Response.success(
                 request.getRequestId(),
@@ -1536,7 +1687,10 @@ public class ClientHandler implements Runnable {
     /**
      * Создаёт товар.
      */
-    private Response processCreateProduct(Request request) {
+    private Response processCreateProduct(
+            Request request,
+            Long authenticatedUserId
+    ) {
         if (productService == null) {
             return Response.error(
                     request.getRequestId(),
@@ -1554,6 +1708,13 @@ public class ClientHandler implements Runnable {
         }
 
         Product product = productService.createProduct(data);
+        publishAuditEvent(
+                authenticatedUserId,
+                "CREATE_PRODUCT",
+                "PRODUCT",
+                product.getProductId(),
+                "Создан новый товар."
+        );
 
         return Response.success(
                 request.getRequestId(),
@@ -1565,7 +1726,10 @@ public class ClientHandler implements Runnable {
     /**
      * Обновляет товар.
      */
-    private Response processUpdateProduct(Request request) {
+    private Response processUpdateProduct(
+            Request request,
+            Long authenticatedUserId
+    ) {
         if (productService == null) {
             return Response.error(
                     request.getRequestId(),
@@ -1583,7 +1747,13 @@ public class ClientHandler implements Runnable {
         }
 
         Product product = productService.updateProduct(data);
-
+        publishAuditEvent(
+                authenticatedUserId,
+                "UPDATE_PRODUCT",
+                "PRODUCT",
+                product.getProductId(),
+                "Обновлены данные товара."
+        );
         return Response.success(
                 request.getRequestId(),
                 "Данные товара успешно обновлены.",
@@ -1594,7 +1764,10 @@ public class ClientHandler implements Runnable {
     /**
      * Деактивирует товар по идентификатору.
      */
-    private Response processDeactivateProduct(Request request) {
+    private Response processDeactivateProduct(
+            Request request,
+            Long authenticatedUserId
+    ){
         if (productService == null) {
             return Response.error(
                     request.getRequestId(),
@@ -1613,6 +1786,15 @@ public class ClientHandler implements Runnable {
         }
 
         boolean deactivated = productService.deactivateProduct(productId);
+        if (deactivated) {
+            publishAuditEvent(
+                    authenticatedUserId,
+                    "DEACTIVATE_PRODUCT",
+                    "PRODUCT",
+                    productId,
+                    "Товар деактивирован."
+            );
+        }
 
         return Response.success(
                 request.getRequestId(),
@@ -1645,7 +1827,10 @@ public class ClientHandler implements Runnable {
     /**
      * Создаёт категорию.
      */
-    private Response processCreateCategory(Request request) {
+    private Response processCreateCategory(
+            Request request,
+            Long authenticatedUserId
+    ) {
         if (categoryService == null) {
             return Response.error(
                     request.getRequestId(),
@@ -1663,6 +1848,13 @@ public class ClientHandler implements Runnable {
         }
 
         Category category = categoryService.createCategory(data);
+        publishAuditEvent(
+                authenticatedUserId,
+                "CREATE_CATEGORY",
+                "CATEGORY",
+                category.getCategoryId(),
+                "Создана новая категория."
+        );
 
         return Response.success(
                 request.getRequestId(),
@@ -1674,7 +1866,10 @@ public class ClientHandler implements Runnable {
     /**
      * Обновляет категорию.
      */
-    private Response processUpdateCategory(Request request) {
+    private Response processUpdateCategory(
+            Request request,
+            Long authenticatedUserId
+    ) {
         if (categoryService == null) {
             return Response.error(
                     request.getRequestId(),
@@ -1692,13 +1887,44 @@ public class ClientHandler implements Runnable {
         }
 
         Category category = categoryService.updateCategory(data);
-
+        publishAuditEvent(
+                authenticatedUserId,
+                "UPDATE_CATEGORY",
+                "CATEGORY",
+                category.getCategoryId(),
+                "Обновлены данные категории."
+        );
         return Response.success(
                 request.getRequestId(),
                 "Данные категории успешно обновлены.",
                 category
         );
     }
+
+    /**
+     * Возвращает полный журнал аудита.
+     *
+     * Доступ к запросу разрешается только администратору
+     * согласно AccessPolicy.
+     */
+    private Response processGetAuditLog(Request request) {
+        if (auditService == null) {
+            return Response.error(
+                    request.getRequestId(),
+                    ErrorCode.INTERNAL,
+                    "Сервис аудита недоступен."
+            );
+        }
+
+        List<AuditEvent> events = auditService.findAll();
+
+        return Response.success(
+                request.getRequestId(),
+                "Журнал аудита успешно получен.",
+                (java.io.Serializable) new ArrayList<>(events)
+        );
+    }
+
     /**
      * Возвращает список пользователей.
      */
@@ -1753,7 +1979,10 @@ public class ClientHandler implements Runnable {
     /**
      * Создаёт пользователя.
      */
-    private Response processCreateUser(Request request) {
+    private Response processCreateUser(
+            Request request,
+            Long authenticatedUserId
+    ) {
         if (userService == null) {
             return Response.error(
                     request.getRequestId(),
@@ -1772,6 +2001,14 @@ public class ClientHandler implements Runnable {
 
         User user = userService.createUser(data);
 
+        publishAuditEvent(
+                authenticatedUserId,
+                "CREATE_USER",
+                "USER",
+                user.getUserId(),
+                "Создана учётная запись пользователя."
+        );
+
         return Response.success(
                 request.getRequestId(),
                 "Пользователь успешно создан.",
@@ -1782,7 +2019,10 @@ public class ClientHandler implements Runnable {
     /**
      * Обновляет данные пользователя.
      */
-    private Response processUpdateUser(Request request) {
+    private Response processUpdateUser(
+            Request request,
+            Long authenticatedUserId
+    ) {
         if (userService == null) {
             return Response.error(
                     request.getRequestId(),
@@ -1801,6 +2041,14 @@ public class ClientHandler implements Runnable {
 
         User user = userService.updateUser(data);
 
+        publishAuditEvent(
+                authenticatedUserId,
+                "UPDATE_USER",
+                "USER",
+                user.getUserId(),
+                "Обновлены данные учётной записи пользователя."
+        );
+
         return Response.success(
                 request.getRequestId(),
                 "Данные пользователя успешно обновлены.",
@@ -1811,7 +2059,10 @@ public class ClientHandler implements Runnable {
     /**
      * Блокирует пользователя и завершает его активные сессии.
      */
-    private Response processBlockUser(Request request) {
+    private Response processBlockUser(
+            Request request,
+            Long authenticatedUserId
+    ) {
         if (userService == null) {
             return Response.error(
                     request.getRequestId(),
@@ -1830,6 +2081,14 @@ public class ClientHandler implements Runnable {
         }
 
         User user = userService.blockUser(userId);
+
+        publishAuditEvent(
+                authenticatedUserId,
+                "BLOCK_USER",
+                "USER",
+                user.getUserId(),
+                "Заблокирована учётная запись пользователя."
+        );
 
         return Response.success(
                 request.getRequestId(),

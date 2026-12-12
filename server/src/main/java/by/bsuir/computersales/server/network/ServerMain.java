@@ -32,6 +32,9 @@ import by.bsuir.computersales.server.service.CategoryService;
 import by.bsuir.computersales.server.dao.RoleDao;
 import by.bsuir.computersales.server.dao.RoleDaoImpl;
 import by.bsuir.computersales.server.service.UserService;
+import by.bsuir.computersales.server.dao.AuditDao;
+import by.bsuir.computersales.server.dao.AuditDaoImpl;
+import by.bsuir.computersales.server.service.AuditService;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -75,6 +78,7 @@ public class ServerMain {
     private final CustomerService customerService;
     private final RoleDao roleDao;
     private final UserService userService;
+    private final AuditService auditService;
 
     private ServerSocket serverSocket;
     private volatile boolean running;
@@ -104,6 +108,10 @@ public class ServerMain {
 
         // Создаём менеджер подключений к базе данных.
         this.databaseManager = new DatabaseManager(config);
+
+        // DAO и сервис журнала аудита.
+        AuditDao auditDao = new AuditDaoImpl(databaseManager);
+        this.auditService = new AuditService(auditDao);
 
         // DAO пользователей.
         this.userDao = new UserDaoImpl(databaseManager);
@@ -249,7 +257,8 @@ public class ServerMain {
                                     customerService,
                                     productService,
                                     categoryService,
-                                    userService
+                                    userService,
+                                    auditService
                             ).run();
 
                         } finally {

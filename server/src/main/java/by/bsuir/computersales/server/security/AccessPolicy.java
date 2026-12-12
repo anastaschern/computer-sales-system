@@ -156,6 +156,12 @@ public final class AccessPolicy {
                                     RoleType.INSTALLMENT_SPECIALIST
                             )
                     ),
+                    // Просмотр журнала аудита — только администратор.
+                    Map.entry(
+                            RequestType.GET_AUDIT_LOG,
+                            Set.of(RoleType.ADMIN)
+                    ),
+
                     // Управление пользователями — только администратор.
                     Map.entry(
                             RequestType.GET_USERS,

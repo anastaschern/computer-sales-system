@@ -109,6 +109,12 @@ class AccessPolicyTest {
                 {RequestType.GET_PAYMENTS, RoleType.ADMIN, false},
                 {RequestType.GET_PAYMENTS, RoleType.SALES_MANAGER, true},
                 {RequestType.GET_PAYMENTS, RoleType.INSTALLMENT_SPECIALIST, true},
+
+                // Просмотр журнала аудита — только администратор.
+                {RequestType.GET_AUDIT_LOG, RoleType.ADMIN, true},
+                {RequestType.GET_AUDIT_LOG, RoleType.SALES_MANAGER, false},
+                {RequestType.GET_AUDIT_LOG, RoleType.INSTALLMENT_SPECIALIST, false},
+
                 // Управление пользователями — только администратор.
                 {RequestType.GET_USERS, RoleType.ADMIN, true},
                 {RequestType.GET_USERS, RoleType.SALES_MANAGER, false},
@@ -184,6 +190,7 @@ class AccessPolicyTest {
                 RequestType.UPDATE_PRODUCT,
                 RequestType.DEACTIVATE_PRODUCT,
                 RequestType.GET_CATEGORIES,
+                RequestType.GET_AUDIT_LOG,
                 RequestType.CREATE_CATEGORY,
                 RequestType.UPDATE_CATEGORY,
                 RequestType.GET_USERS,
