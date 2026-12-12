@@ -8,6 +8,9 @@ import by.bsuir.computersales.server.security.PasswordHasher;
 import by.bsuir.computersales.server.security.SessionManager;
 import by.bsuir.computersales.server.service.AuthService;
 import by.bsuir.computersales.server.dao.ProductDaoImpl;
+import by.bsuir.computersales.server.dao.CategoryDao;
+import by.bsuir.computersales.server.dao.CategoryDaoImpl;
+import by.bsuir.computersales.server.factory.ProductFactory;
 import by.bsuir.computersales.server.dao.ProductDao;
 import by.bsuir.computersales.server.dao.UserDao;
 import by.bsuir.computersales.server.dao.SaleDao;
@@ -23,6 +26,12 @@ import by.bsuir.computersales.server.service.InstallmentService;
 import by.bsuir.computersales.server.service.PaymentService;
 import by.bsuir.computersales.server.dao.CustomerDao;
 import by.bsuir.computersales.server.dao.CustomerDaoImpl;
+import by.bsuir.computersales.server.service.CustomerService;
+import by.bsuir.computersales.server.service.ProductService;
+import by.bsuir.computersales.server.service.CategoryService;
+import by.bsuir.computersales.server.dao.RoleDao;
+import by.bsuir.computersales.server.dao.RoleDaoImpl;
+import by.bsuir.computersales.server.service.UserService;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -56,10 +65,16 @@ public class ServerMain {
     private final ExecutorService clientPool;
     private final AuthService authService;
     private final ProductDao productDao;
+    private final CategoryDao categoryDao;
+    private final ProductService productService;
+    private final CategoryService categoryService;
     private final UserDao userDao;
     private final SaleService saleService;
     private final InstallmentService installmentService;
     private final PaymentService paymentService;
+    private final CustomerService customerService;
+    private final RoleDao roleDao;
+    private final UserService userService;
 
     private ServerSocket serverSocket;
     private volatile boolean running;
@@ -92,11 +107,16 @@ public class ServerMain {
 
         // DAO пользователей.
         this.userDao = new UserDaoImpl(databaseManager);
-
+// DAO ролей.
+        this.roleDao = new RoleDaoImpl(databaseManager);
 // DAO товаров.
         this.productDao = new ProductDaoImpl(databaseManager);
+        this.categoryDao = new CategoryDaoImpl(databaseManager);
+        this.productService = new ProductService(productDao, categoryDao, new ProductFactory());
+        this.categoryService = new CategoryService(categoryDao);
 // DAO покупателей.
         this.customerDao = new CustomerDaoImpl(databaseManager);
+        this.customerService = new CustomerService(customerDao);
 // DAO продаж.
         SaleDao saleDao = new SaleDaoImpl(databaseManager);
 
@@ -123,6 +143,13 @@ public class ServerMain {
                 userDao,
                 passwordHasher,
                 sessionManager
+        );
+// Сервис управления пользователями.
+        this.userService = new UserService(
+                userDao,
+                roleDao,
+                passwordHasher,
+                authService
         );
 
 // Сервис продаж.
@@ -218,7 +245,11 @@ public class ServerMain {
                                     userDao,
                                     saleService,
                                     installmentService,
-                                    paymentService
+                                    paymentService,
+                                    customerService,
+                                    productService,
+                                    categoryService,
+                                    userService
                             ).run();
 
                         } finally {

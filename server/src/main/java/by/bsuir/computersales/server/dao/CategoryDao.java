@@ -25,4 +25,20 @@ public interface CategoryDao {
      * @return найденная категория или пустой Optional
      */
     Optional<Category> findById(Long categoryId);
+
+    /**
+     * Создаёт новую категорию.
+     *
+     * @param category категория
+     * @return идентификатор созданной категории
+     */
+    Long create(Category category);
+
+    /**
+     * Обновляет сведения о категории.
+     *
+     * @param category категория с обновлёнными данными
+     * @return true, если категория найдена и обновлена
+     */
+    boolean update(Category category);
 }

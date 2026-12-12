@@ -4,16 +4,17 @@ import by.bsuir.computersales.common.model.RoleType;
 import by.bsuir.computersales.common.protocol.RequestType;
 import org.junit.jupiter.api.Test;
 
+import java.util.Set;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import java.util.Set;
 
 class AccessPolicyTest {
 
     @Test
     void shouldEnforcePermissionsForEveryRoleAndOperation() {
         Object[][] cases = {
-                // Каталог.
+                // Каталог товаров.
                 {RequestType.GET_PRODUCTS, RoleType.ADMIN, true},
                 {RequestType.GET_PRODUCTS, RoleType.SALES_MANAGER, true},
                 {RequestType.GET_PRODUCTS, RoleType.INSTALLMENT_SPECIALIST, true},
@@ -21,6 +22,50 @@ class AccessPolicyTest {
                 {RequestType.GET_PRODUCT_BY_ID, RoleType.ADMIN, true},
                 {RequestType.GET_PRODUCT_BY_ID, RoleType.SALES_MANAGER, true},
                 {RequestType.GET_PRODUCT_BY_ID, RoleType.INSTALLMENT_SPECIALIST, true},
+
+                // Просмотр категорий доступен всем ролям.
+                {RequestType.GET_CATEGORIES, RoleType.ADMIN, true},
+                {RequestType.GET_CATEGORIES, RoleType.SALES_MANAGER, true},
+                {RequestType.GET_CATEGORIES, RoleType.INSTALLMENT_SPECIALIST, true},
+
+                // Управление товарами — только администратор.
+                {RequestType.CREATE_PRODUCT, RoleType.ADMIN, true},
+                {RequestType.CREATE_PRODUCT, RoleType.SALES_MANAGER, false},
+                {RequestType.CREATE_PRODUCT, RoleType.INSTALLMENT_SPECIALIST, false},
+
+                {RequestType.UPDATE_PRODUCT, RoleType.ADMIN, true},
+                {RequestType.UPDATE_PRODUCT, RoleType.SALES_MANAGER, false},
+                {RequestType.UPDATE_PRODUCT, RoleType.INSTALLMENT_SPECIALIST, false},
+
+                {RequestType.DEACTIVATE_PRODUCT, RoleType.ADMIN, true},
+                {RequestType.DEACTIVATE_PRODUCT, RoleType.SALES_MANAGER, false},
+                {RequestType.DEACTIVATE_PRODUCT, RoleType.INSTALLMENT_SPECIALIST, false},
+
+                // Управление категориями — только администратор.
+                {RequestType.CREATE_CATEGORY, RoleType.ADMIN, true},
+                {RequestType.CREATE_CATEGORY, RoleType.SALES_MANAGER, false},
+                {RequestType.CREATE_CATEGORY, RoleType.INSTALLMENT_SPECIALIST, false},
+
+                {RequestType.UPDATE_CATEGORY, RoleType.ADMIN, true},
+                {RequestType.UPDATE_CATEGORY, RoleType.SALES_MANAGER, false},
+                {RequestType.UPDATE_CATEGORY, RoleType.INSTALLMENT_SPECIALIST, false},
+
+                // Покупатели.
+                {RequestType.GET_CUSTOMERS, RoleType.ADMIN, true},
+                {RequestType.GET_CUSTOMERS, RoleType.SALES_MANAGER, true},
+                {RequestType.GET_CUSTOMERS, RoleType.INSTALLMENT_SPECIALIST, false},
+
+                {RequestType.GET_CUSTOMER_BY_ID, RoleType.ADMIN, true},
+                {RequestType.GET_CUSTOMER_BY_ID, RoleType.SALES_MANAGER, true},
+                {RequestType.GET_CUSTOMER_BY_ID, RoleType.INSTALLMENT_SPECIALIST, false},
+
+                {RequestType.CREATE_CUSTOMER, RoleType.ADMIN, true},
+                {RequestType.CREATE_CUSTOMER, RoleType.SALES_MANAGER, true},
+                {RequestType.CREATE_CUSTOMER, RoleType.INSTALLMENT_SPECIALIST, false},
+
+                {RequestType.UPDATE_CUSTOMER, RoleType.ADMIN, true},
+                {RequestType.UPDATE_CUSTOMER, RoleType.SALES_MANAGER, true},
+                {RequestType.UPDATE_CUSTOMER, RoleType.INSTALLMENT_SPECIALIST, false},
 
                 // Продажи.
                 {RequestType.GET_SALES, RoleType.ADMIN, false},
@@ -63,7 +108,27 @@ class AccessPolicyTest {
 
                 {RequestType.GET_PAYMENTS, RoleType.ADMIN, false},
                 {RequestType.GET_PAYMENTS, RoleType.SALES_MANAGER, true},
-                {RequestType.GET_PAYMENTS, RoleType.INSTALLMENT_SPECIALIST, true}
+                {RequestType.GET_PAYMENTS, RoleType.INSTALLMENT_SPECIALIST, true},
+                // Управление пользователями — только администратор.
+                {RequestType.GET_USERS, RoleType.ADMIN, true},
+                {RequestType.GET_USERS, RoleType.SALES_MANAGER, false},
+                {RequestType.GET_USERS, RoleType.INSTALLMENT_SPECIALIST, false},
+
+                {RequestType.GET_USER_BY_ID, RoleType.ADMIN, true},
+                {RequestType.GET_USER_BY_ID, RoleType.SALES_MANAGER, false},
+                {RequestType.GET_USER_BY_ID, RoleType.INSTALLMENT_SPECIALIST, false},
+
+                {RequestType.CREATE_USER, RoleType.ADMIN, true},
+                {RequestType.CREATE_USER, RoleType.SALES_MANAGER, false},
+                {RequestType.CREATE_USER, RoleType.INSTALLMENT_SPECIALIST, false},
+
+                {RequestType.UPDATE_USER, RoleType.ADMIN, true},
+                {RequestType.UPDATE_USER, RoleType.SALES_MANAGER, false},
+                {RequestType.UPDATE_USER, RoleType.INSTALLMENT_SPECIALIST, false},
+
+                {RequestType.BLOCK_USER, RoleType.ADMIN, true},
+                {RequestType.BLOCK_USER, RoleType.SALES_MANAGER, false},
+                {RequestType.BLOCK_USER, RoleType.INSTALLMENT_SPECIALIST, false}
         };
 
         for (Object[] testCase : cases) {
@@ -82,19 +147,6 @@ class AccessPolicyTest {
 
     @Test
     void shouldDenyUnsupportedOperations() {
-        assertFalse(
-                AccessPolicy.isAllowed(
-                        RequestType.CREATE_PRODUCT,
-                        RoleType.ADMIN
-                )
-        );
-
-        assertFalse(
-                AccessPolicy.isAllowed(
-                        RequestType.GET_USERS,
-                        RoleType.ADMIN
-                )
-        );
 
         assertFalse(
                 AccessPolicy.isAllowed(
@@ -102,13 +154,18 @@ class AccessPolicyTest {
                         RoleType.ADMIN
                 )
         );
+
+        assertFalse(
+                AccessPolicy.isAllowed(
+                        RequestType.CANCEL_SALE,
+                        RoleType.ADMIN
+                )
+        );
     }
 
     @Test
     void shouldDenyNullArguments() {
-        assertFalse(
-                AccessPolicy.isAllowed(null, RoleType.ADMIN)
-        );
+        assertFalse(AccessPolicy.isAllowed(null, RoleType.ADMIN));
 
         assertFalse(
                 AccessPolicy.isAllowed(
@@ -117,20 +174,37 @@ class AccessPolicyTest {
                 )
         );
     }
+
     @Test
     void shouldDenyEveryNotImplementedOperationForAllRoles() {
         Set<RequestType> implementedRequests = Set.of(
                 RequestType.GET_PRODUCTS,
                 RequestType.GET_PRODUCT_BY_ID,
+                RequestType.CREATE_PRODUCT,
+                RequestType.UPDATE_PRODUCT,
+                RequestType.DEACTIVATE_PRODUCT,
+                RequestType.GET_CATEGORIES,
+                RequestType.CREATE_CATEGORY,
+                RequestType.UPDATE_CATEGORY,
+                RequestType.GET_USERS,
+                RequestType.GET_USER_BY_ID,
+                RequestType.CREATE_USER,
+                RequestType.UPDATE_USER,
+                RequestType.BLOCK_USER,
                 RequestType.GET_CUSTOMERS,
                 RequestType.GET_CUSTOMER_BY_ID,
+                RequestType.CREATE_CUSTOMER,
+                RequestType.UPDATE_CUSTOMER,
+
                 RequestType.GET_SALES,
                 RequestType.GET_SALE_BY_ID,
                 RequestType.CREATE_SALE,
+
                 RequestType.CREATE_INSTALLMENT_APPLICATION,
                 RequestType.GET_INSTALLMENT_APPLICATIONS,
                 RequestType.GET_INSTALLMENT_APPLICATION_BY_ID,
                 RequestType.REVIEW_APPLICATION,
+
                 RequestType.GET_PAYMENT_SCHEDULE,
                 RequestType.REGISTER_PAYMENT,
                 RequestType.GET_PAYMENTS

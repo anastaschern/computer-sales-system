@@ -109,6 +109,31 @@ public class SessionManager {
     }
 
     /**
+     * Завершает все сессии указанного пользователя.
+     *
+     * @param userId идентификатор пользователя
+     * @return количество фактически завершённых сессий
+     */
+    public int invalidateUserSessions(Long userId) {
+        if (userId == null || userId <= 0) {
+            throw new IllegalArgumentException(
+                    "Идентификатор пользователя должен быть положительным"
+            );
+        }
+
+        int invalidatedCount = 0;
+
+        for (var entry : sessions.entrySet()) {
+            if (entry.getValue().userId.equals(userId)
+                    && sessions.remove(entry.getKey(), entry.getValue())) {
+                invalidatedCount++;
+            }
+        }
+
+        return invalidatedCount;
+    }
+
+    /**
      * Завершает все активные сессии.
      */
     public void invalidateAll() {

@@ -1,3 +1,4 @@
+
 package by.bsuir.computersales.server.dao;
 
 import by.bsuir.computersales.common.model.Customer;
@@ -12,16 +13,25 @@ public interface CustomerDao {
 
     /**
      * Получает список всех покупателей.
-     *
-     * @return список покупателей
      */
     List<Customer> findAll();
 
     /**
      * Находит покупателя по идентификатору.
-     *
-     * @param customerId идентификатор покупателя
-     * @return найденный покупатель или пустой Optional
      */
     Optional<Customer> findById(Long customerId);
+
+    /**
+     * Создаёт нового покупателя.
+     *
+     * @return идентификатор созданного покупателя
+     */
+    Long create(Customer customer);
+
+    /**
+     * Обновляет сведения о покупателе.
+     *
+     * @return true, если запись была обновлена
+     */
+    boolean update(Customer customer);
 }

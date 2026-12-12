@@ -1,6 +1,6 @@
-
 package by.bsuir.computersales.server.dao;
 
+import by.bsuir.computersales.common.model.RoleType;
 import by.bsuir.computersales.common.model.User;
 
 import java.util.List;
@@ -37,11 +37,49 @@ public interface UserDao {
     /**
      * Находит пользователя и хеш его пароля по логину.
      *
-     * Метод предназначен для серверной авторизации.
-     * Хеш пароля не включается в модель User.
+     * Хеш используется только сервером при авторизации.
      *
      * @param login логин пользователя
      * @return учётные данные или пустой Optional
      */
     Optional<UserCredentials> findCredentialsByLogin(String login);
+
+    /**
+     * Создаёт пользователя.
+     *
+     * @param login логин
+     * @param passwordHash хеш пароля
+     * @param roleType роль
+     * @return идентификатор созданного пользователя
+     */
+    default Long create(String login, String passwordHash, RoleType roleType) {
+        throw new UnsupportedOperationException(
+                "Создание пользователей не поддерживается этой реализацией DAO"
+        );
+    }
+
+    /**
+     * Изменяет данные пользователя.
+     *
+     * @param user пользователь с обновлёнными данными
+     * @param passwordHash новый хеш пароля или null, если пароль не меняется
+     * @return true, если пользователь обновлён
+     */
+    default boolean update(User user, String passwordHash) {
+        throw new UnsupportedOperationException(
+                "Изменение пользователей не поддерживается этой реализацией DAO"
+        );
+    }
+
+    /**
+     * Блокирует пользователя.
+     *
+     * @param userId идентификатор пользователя
+     * @return true, если пользователь заблокирован
+     */
+    default boolean block(Long userId) {
+        throw new UnsupportedOperationException(
+                "Блокировка пользователей не поддерживается этой реализацией DAO"
+        );
+    }
 }

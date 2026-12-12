@@ -153,6 +153,168 @@ public class ProductDaoImpl implements ProductDao {
                 "получить список активных товаров"
         );
     }
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public Long create(Product product) {
+        Objects.requireNonNull(
+                product,
+                "Товар не должен быть null"
+        );
+
+        try (Connection connection = databaseManager.getConnection();
+             PreparedStatement statement = connection.prepareStatement(CREATE_SQL)) {
+
+            setProductParameters(statement, product);
+            statement.setBoolean(8, true);
+
+            try (ResultSet resultSet = statement.executeQuery()) {
+                if (resultSet.next()) {
+                    return resultSet.getLong("product_id");
+                }
+
+                throw new DataAccessException(
+                        "Не удалось получить идентификатор созданного товара",
+                        new SQLException("INSERT не вернул идентификатор товара")
+                );
+            }
+
+        } catch (SQLException exception) {
+            throw new DataAccessException(
+                    "Не удалось создать товар",
+                    exception
+            );
+        }
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public boolean update(Product product) {
+        Objects.requireNonNull(
+                product,
+                "Товар не должен быть null"
+        );
+
+        if (product.getProductId() == null
+                || product.getProductId() <= 0) {
+            throw new IllegalArgumentException(
+                    "Идентификатор товара должен быть положительным"
+            );
+        }
+
+        try (Connection connection = databaseManager.getConnection();
+             PreparedStatement statement = connection.prepareStatement(UPDATE_SQL)) {
+
+            setProductParameters(statement, product);
+            statement.setLong(8, product.getProductId());
+
+            return statement.executeUpdate() > 0;
+
+        } catch (SQLException exception) {
+            throw new DataAccessException(
+                    "Не удалось обновить товар",
+                    exception
+            );
+        }
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public boolean deactivate(Long productId) {
+        if (productId == null || productId <= 0) {
+            throw new IllegalArgumentException(
+                    "Идентификатор товара должен быть положительным"
+            );
+        }
+
+        try (Connection connection = databaseManager.getConnection();
+             PreparedStatement statement = connection.prepareStatement(DEACTIVATE_SQL)) {
+
+            statement.setLong(1, productId);
+
+            return statement.executeUpdate() > 0;
+
+        } catch (SQLException exception) {
+            throw new DataAccessException(
+                    "Не удалось деактивировать товар",
+                    exception
+            );
+        }
+    }
+
+    /**
+     * Устанавливает параметры товара для SQL-запроса.
+     */
+    private void setProductParameters(
+            PreparedStatement statement,
+            Product product
+    ) throws SQLException {
+
+        if (product.getCategory() == null
+                || product.getCategory().getCategoryId() == null) {
+            throw new IllegalArgumentException(
+                    "У товара должна быть указана категория"
+            );
+        }
+
+        statement.setLong(
+                1,
+                product.getCategory().getCategoryId()
+        );
+        statement.setString(2, product.getManufacturer());
+        statement.setString(3, product.getModel());
+        statement.setString(4, product.getProductName());
+        statement.setString(5, product.getSpecification());
+        statement.setBigDecimal(6, product.getPrice());
+        statement.setInt(7, product.getStockQuantity());
+    }
+    /**
+     * SQL-запрос для создания товара.
+     */
+    private static final String CREATE_SQL = """
+            INSERT INTO products (
+                category_id,
+                manufacturer,
+                model,
+                product_name,
+                specification,
+                price,
+                stock_quantity,
+                is_active
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            RETURNING product_id
+            """;
+
+    /**
+     * SQL-запрос для обновления товара.
+     */
+    private static final String UPDATE_SQL = """
+            UPDATE products
+            SET category_id = ?,
+                manufacturer = ?,
+                model = ?,
+                product_name = ?,
+                specification = ?,
+                price = ?,
+                stock_quantity = ?
+            WHERE product_id = ?
+            """;
+
+    /**
+     * SQL-запрос для деактивации товара.
+     */
+    private static final String DEACTIVATE_SQL = """
+            UPDATE products
+            SET is_active = FALSE
+            WHERE product_id = ?
+              AND is_active = TRUE
+            """;
 
     /**
      * Выполняет SQL-запрос, возвращающий список товаров.
@@ -176,8 +338,8 @@ public class ProductDaoImpl implements ProductDao {
 
         } catch (SQLException exception) {
             throw new DataAccessException(
-                    "Не удалось " + operation,
-                    exception
+                    "Не удалось получить идентификатор созданного товара",
+                    new SQLException("INSERT не вернул идентификатор товара")
             );
         }
     }

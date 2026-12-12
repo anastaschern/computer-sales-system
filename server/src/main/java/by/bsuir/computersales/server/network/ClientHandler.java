@@ -18,6 +18,7 @@ import by.bsuir.computersales.server.exception.AuthenticationException;
 import by.bsuir.computersales.server.service.AuthService;
 import by.bsuir.computersales.server.dao.ProductDao;
 import by.bsuir.computersales.common.model.Product;
+import by.bsuir.computersales.common.model.Category;
 import by.bsuir.computersales.server.dao.UserDao;
 import by.bsuir.computersales.server.service.SaleService;
 import by.bsuir.computersales.server.service.InstallmentService;
@@ -35,9 +36,21 @@ import by.bsuir.computersales.common.model.PaymentPurpose;
 import by.bsuir.computersales.common.model.PaymentScheduleItem;
 import by.bsuir.computersales.common.model.RoleType;
 import by.bsuir.computersales.common.model.User;
+import by.bsuir.computersales.common.dto.CreateCustomerData;
+import by.bsuir.computersales.common.dto.UpdateCustomerData;
+import by.bsuir.computersales.common.dto.CreateProductData;
+import by.bsuir.computersales.common.dto.UpdateProductData;
+import by.bsuir.computersales.common.dto.CreateCategoryData;
+import by.bsuir.computersales.common.dto.UpdateCategoryData;
+import by.bsuir.computersales.server.service.CustomerService;
+import by.bsuir.computersales.server.service.ProductService;
+import by.bsuir.computersales.server.service.CategoryService;
 import by.bsuir.computersales.server.exception.BusinessRuleException;
 import by.bsuir.computersales.server.exception.ValidationException;
 import by.bsuir.computersales.server.security.AccessPolicy;
+import by.bsuir.computersales.common.dto.UpdateUserData;
+import by.bsuir.computersales.server.service.UserService;
+
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.time.LocalDateTime;
@@ -80,6 +93,10 @@ public class ClientHandler implements Runnable {
     private final SaleService saleService;
     private final InstallmentService installmentService;
     private final PaymentService paymentService;
+    private final CustomerService customerService;
+    private final ProductService productService;
+    private final CategoryService categoryService;
+    private final UserService userService;
 
     private volatile boolean running = true;
 
@@ -87,13 +104,9 @@ public class ClientHandler implements Runnable {
     public ClientHandler(Socket clientSocket) {
         this(
                 clientSocket,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null
+                null, null, null, null,
+                null, null, null, null,
+                null, null
         );
     }
 
@@ -104,12 +117,9 @@ public class ClientHandler implements Runnable {
         this(
                 clientSocket,
                 authService,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null
+                null, null, null,
+                null, null, null, null,
+                null, null
         );
     }
 
@@ -122,11 +132,9 @@ public class ClientHandler implements Runnable {
                 clientSocket,
                 authService,
                 productDao,
-                null,
-                null,
-                null,
-                null,
-                null
+                null, null,
+                null, null, null, null,
+                null, null
         );
     }
 
@@ -150,12 +158,15 @@ public class ClientHandler implements Runnable {
                 userDao,
                 saleService,
                 installmentService,
-                paymentService
+                paymentService,
+                null,
+                null,
+                null
         );
     }
 
     /**
-     * Полный конструктор со всеми зависимостями.
+     * Конструктор с DAO покупателей.
      */
     public ClientHandler(
             Socket clientSocket,
@@ -166,6 +177,100 @@ public class ClientHandler implements Runnable {
             SaleService saleService,
             InstallmentService installmentService,
             PaymentService paymentService
+    ) {
+        this(
+                clientSocket,
+                authService,
+                productDao,
+                customerDao,
+                userDao,
+                saleService,
+                installmentService,
+                paymentService,
+                null,
+                null,
+                null
+        );
+    }
+
+    /**
+     * Конструктор с сервисом покупателей.
+     */
+    public ClientHandler(
+            Socket clientSocket,
+            AuthService authService,
+            ProductDao productDao,
+            CustomerDao customerDao,
+            UserDao userDao,
+            SaleService saleService,
+            InstallmentService installmentService,
+            PaymentService paymentService,
+            CustomerService customerService
+    ) {
+        this(
+                clientSocket,
+                authService,
+                productDao,
+                customerDao,
+                userDao,
+                saleService,
+                installmentService,
+                paymentService,
+                customerService,
+                null,
+                null
+        );
+    }
+
+    /**
+     * Полный конструктор со всеми DAO и сервисами.
+     */
+    public ClientHandler(
+            Socket clientSocket,
+            AuthService authService,
+            ProductDao productDao,
+            CustomerDao customerDao,
+            UserDao userDao,
+            SaleService saleService,
+            InstallmentService installmentService,
+            PaymentService paymentService,
+            CustomerService customerService,
+            ProductService productService,
+            CategoryService categoryService
+    ) {
+        this(
+                clientSocket,
+                authService,
+                productDao,
+                customerDao,
+                userDao,
+                saleService,
+                installmentService,
+                paymentService,
+                customerService,
+                productService,
+                categoryService,
+                null
+        );
+    }
+
+    /**
+     * Полный конструктор со всеми DAO и сервисами,
+     * включая сервис управления пользователями.
+     */
+    public ClientHandler(
+            Socket clientSocket,
+            AuthService authService,
+            ProductDao productDao,
+            CustomerDao customerDao,
+            UserDao userDao,
+            SaleService saleService,
+            InstallmentService installmentService,
+            PaymentService paymentService,
+            CustomerService customerService,
+            ProductService productService,
+            CategoryService categoryService,
+            UserService userService
     ) {
         if (clientSocket == null) {
             throw new IllegalArgumentException(
@@ -181,6 +286,10 @@ public class ClientHandler implements Runnable {
         this.saleService = saleService;
         this.installmentService = installmentService;
         this.paymentService = paymentService;
+        this.customerService = customerService;
+        this.productService = productService;
+        this.categoryService = categoryService;
+        this.userService = userService;
     }
 
     @Override
@@ -278,10 +387,17 @@ public class ClientHandler implements Runnable {
 
                     || serialClass == LoginRequestData.class
                     || serialClass == CreateUserData.class
+                    || serialClass == UpdateUserData.class
                     || serialClass == CreateSaleData.class
                     || serialClass == SaleItemData.class
                     || serialClass == CreateInstallmentApplicationData.class
                     || serialClass == ReviewApplicationData.class
+                    || serialClass == CreateCustomerData.class
+                    || serialClass == UpdateCustomerData.class
+                    || serialClass == CreateProductData.class
+                    || serialClass == UpdateProductData.class
+                    || serialClass == CreateCategoryData.class
+                    || serialClass == UpdateCategoryData.class
                     || serialClass == RegisterPaymentData.class
                     || serialClass == GetPaymentsData.class
 
@@ -483,10 +599,26 @@ public class ClientHandler implements Runnable {
                     processGetProducts(request);
             case GET_PRODUCT_BY_ID ->
                     processGetProductById(request);
+            case CREATE_PRODUCT ->
+                    processCreateProduct(request);
+            case UPDATE_PRODUCT ->
+                    processUpdateProduct(request);
+            case DEACTIVATE_PRODUCT ->
+                    processDeactivateProduct(request);
+            case GET_CATEGORIES ->
+                    processGetCategories(request);
+            case CREATE_CATEGORY ->
+                    processCreateCategory(request);
+            case UPDATE_CATEGORY ->
+                    processUpdateCategory(request);
             case GET_CUSTOMERS ->
                     processGetCustomers(request);
             case GET_CUSTOMER_BY_ID ->
                     processGetCustomerById(request);
+            case CREATE_CUSTOMER ->
+                    processCreateCustomer(request);
+            case UPDATE_CUSTOMER ->
+                    processUpdateCustomer(request);
             case GET_SALES ->
                     processGetSales(request, authenticatedUser);
             case GET_SALE_BY_ID ->
@@ -509,6 +641,11 @@ public class ClientHandler implements Runnable {
                     processRegisterPayment(request, authenticatedUser.getUserId());
             case GET_PAYMENTS ->
                     processGetPayments(request, authenticatedUser);
+            case GET_USERS -> processGetUsers(request);
+            case GET_USER_BY_ID -> processGetUserById(request);
+            case CREATE_USER -> processCreateUser(request);
+            case UPDATE_USER -> processUpdateUser(request);
+            case BLOCK_USER -> processBlockUser(request);
 
             default -> Response.error(
                     request.getRequestId(),
@@ -1298,6 +1435,7 @@ public class ClientHandler implements Runnable {
         );
     }
 
+
     /**
      * Возвращает покупателя по идентификатору.
      */
@@ -1331,5 +1469,372 @@ public class ClientHandler implements Runnable {
                         ErrorCode.NOT_FOUND,
                         "Покупатель с указанным идентификатором не найден."
                 ));
+    }
+
+    /**
+     * Создаёт нового покупателя.
+     */
+    private Response processCreateCustomer(Request request) {
+        if (customerService == null) {
+            return Response.error(
+                    request.getRequestId(),
+                    ErrorCode.INTERNAL,
+                    "Сервис покупателей недоступен."
+            );
+        }
+
+        Object payload = request.getPayload();
+
+        if (!(payload instanceof CreateCustomerData data)) {
+            return Response.error(
+                    request.getRequestId(),
+                    ErrorCode.VALIDATION,
+                    "Переданы некорректные данные покупателя."
+            );
+        }
+
+        Customer customer = customerService.createCustomer(data);
+
+        return Response.success(
+                request.getRequestId(),
+                "Покупатель успешно создан.",
+                customer
+        );
+    }
+
+    /**
+     * Обновляет данные существующего покупателя.
+     */
+    private Response processUpdateCustomer(Request request) {
+        if (customerService == null) {
+            return Response.error(
+                    request.getRequestId(),
+                    ErrorCode.INTERNAL,
+                    "Сервис покупателей недоступен."
+            );
+        }
+
+        Object payload = request.getPayload();
+
+        if (!(payload instanceof UpdateCustomerData data)) {
+            return Response.error(
+                    request.getRequestId(),
+                    ErrorCode.VALIDATION,
+                    "Переданы некорректные данные покупателя."
+            );
+        }
+
+        Customer customer = customerService.updateCustomer(data);
+
+        return Response.success(
+                request.getRequestId(),
+                "Данные покупателя успешно обновлены.",
+                customer
+        );
+    }
+
+    /**
+     * Создаёт товар.
+     */
+    private Response processCreateProduct(Request request) {
+        if (productService == null) {
+            return Response.error(
+                    request.getRequestId(),
+                    ErrorCode.INTERNAL,
+                    "Сервис товаров недоступен."
+            );
+        }
+
+        if (!(request.getPayload() instanceof CreateProductData data)) {
+            return Response.error(
+                    request.getRequestId(),
+                    ErrorCode.VALIDATION,
+                    "Переданы некорректные данные товара."
+            );
+        }
+
+        Product product = productService.createProduct(data);
+
+        return Response.success(
+                request.getRequestId(),
+                "Товар успешно создан.",
+                product
+        );
+    }
+
+    /**
+     * Обновляет товар.
+     */
+    private Response processUpdateProduct(Request request) {
+        if (productService == null) {
+            return Response.error(
+                    request.getRequestId(),
+                    ErrorCode.INTERNAL,
+                    "Сервис товаров недоступен."
+            );
+        }
+
+        if (!(request.getPayload() instanceof UpdateProductData data)) {
+            return Response.error(
+                    request.getRequestId(),
+                    ErrorCode.VALIDATION,
+                    "Переданы некорректные данные товара."
+            );
+        }
+
+        Product product = productService.updateProduct(data);
+
+        return Response.success(
+                request.getRequestId(),
+                "Данные товара успешно обновлены.",
+                product
+        );
+    }
+
+    /**
+     * Деактивирует товар по идентификатору.
+     */
+    private Response processDeactivateProduct(Request request) {
+        if (productService == null) {
+            return Response.error(
+                    request.getRequestId(),
+                    ErrorCode.INTERNAL,
+                    "Сервис товаров недоступен."
+            );
+        }
+
+        if (!(request.getPayload() instanceof Long productId)
+                || productId <= 0) {
+            return Response.error(
+                    request.getRequestId(),
+                    ErrorCode.VALIDATION,
+                    "Передан некорректный идентификатор товара."
+            );
+        }
+
+        boolean deactivated = productService.deactivateProduct(productId);
+
+        return Response.success(
+                request.getRequestId(),
+                deactivated
+                        ? "Товар успешно деактивирован."
+                        : "Товар уже деактивирован.",
+                deactivated
+        );
+    }
+
+    /**
+     * Возвращает список категорий.
+     */
+    private Response processGetCategories(Request request) {
+        if (categoryService == null) {
+            return Response.error(
+                    request.getRequestId(),
+                    ErrorCode.INTERNAL,
+                    "Сервис категорий недоступен."
+            );
+        }
+
+        return Response.success(
+                request.getRequestId(),
+                "Список категорий успешно получен.",
+                (java.io.Serializable) new ArrayList<>(categoryService.findAll())
+        );
+    }
+
+    /**
+     * Создаёт категорию.
+     */
+    private Response processCreateCategory(Request request) {
+        if (categoryService == null) {
+            return Response.error(
+                    request.getRequestId(),
+                    ErrorCode.INTERNAL,
+                    "Сервис категорий недоступен."
+            );
+        }
+
+        if (!(request.getPayload() instanceof CreateCategoryData data)) {
+            return Response.error(
+                    request.getRequestId(),
+                    ErrorCode.VALIDATION,
+                    "Переданы некорректные данные категории."
+            );
+        }
+
+        Category category = categoryService.createCategory(data);
+
+        return Response.success(
+                request.getRequestId(),
+                "Категория успешно создана.",
+                category
+        );
+    }
+
+    /**
+     * Обновляет категорию.
+     */
+    private Response processUpdateCategory(Request request) {
+        if (categoryService == null) {
+            return Response.error(
+                    request.getRequestId(),
+                    ErrorCode.INTERNAL,
+                    "Сервис категорий недоступен."
+            );
+        }
+
+        if (!(request.getPayload() instanceof UpdateCategoryData data)) {
+            return Response.error(
+                    request.getRequestId(),
+                    ErrorCode.VALIDATION,
+                    "Переданы некорректные данные категории."
+            );
+        }
+
+        Category category = categoryService.updateCategory(data);
+
+        return Response.success(
+                request.getRequestId(),
+                "Данные категории успешно обновлены.",
+                category
+        );
+    }
+    /**
+     * Возвращает список пользователей.
+     */
+    private Response processGetUsers(Request request) {
+        if (userService == null) {
+            return Response.error(
+                    request.getRequestId(),
+                    ErrorCode.INTERNAL,
+                    "Сервис пользователей недоступен."
+            );
+        }
+
+        List<User> users = userService.findAll();
+
+        return Response.success(
+                request.getRequestId(),
+                "Список пользователей успешно получен.",
+                (java.io.Serializable) new ArrayList<>(users)
+        );
+    }
+
+    /**
+     * Возвращает пользователя по идентификатору.
+     */
+    private Response processGetUserById(Request request) {
+        if (userService == null) {
+            return Response.error(
+                    request.getRequestId(),
+                    ErrorCode.INTERNAL,
+                    "Сервис пользователей недоступен."
+            );
+        }
+
+        if (!(request.getPayload() instanceof Long userId)
+                || userId <= 0) {
+            return Response.error(
+                    request.getRequestId(),
+                    ErrorCode.VALIDATION,
+                    "Передан некорректный идентификатор пользователя."
+            );
+        }
+
+        User user = userService.findById(userId);
+
+        return Response.success(
+                request.getRequestId(),
+                "Пользователь успешно найден.",
+                user
+        );
+    }
+
+    /**
+     * Создаёт пользователя.
+     */
+    private Response processCreateUser(Request request) {
+        if (userService == null) {
+            return Response.error(
+                    request.getRequestId(),
+                    ErrorCode.INTERNAL,
+                    "Сервис пользователей недоступен."
+            );
+        }
+
+        if (!(request.getPayload() instanceof CreateUserData data)) {
+            return Response.error(
+                    request.getRequestId(),
+                    ErrorCode.VALIDATION,
+                    "Переданы некорректные данные пользователя."
+            );
+        }
+
+        User user = userService.createUser(data);
+
+        return Response.success(
+                request.getRequestId(),
+                "Пользователь успешно создан.",
+                user
+        );
+    }
+
+    /**
+     * Обновляет данные пользователя.
+     */
+    private Response processUpdateUser(Request request) {
+        if (userService == null) {
+            return Response.error(
+                    request.getRequestId(),
+                    ErrorCode.INTERNAL,
+                    "Сервис пользователей недоступен."
+            );
+        }
+
+        if (!(request.getPayload() instanceof UpdateUserData data)) {
+            return Response.error(
+                    request.getRequestId(),
+                    ErrorCode.VALIDATION,
+                    "Переданы некорректные данные пользователя."
+            );
+        }
+
+        User user = userService.updateUser(data);
+
+        return Response.success(
+                request.getRequestId(),
+                "Данные пользователя успешно обновлены.",
+                user
+        );
+    }
+
+    /**
+     * Блокирует пользователя и завершает его активные сессии.
+     */
+    private Response processBlockUser(Request request) {
+        if (userService == null) {
+            return Response.error(
+                    request.getRequestId(),
+                    ErrorCode.INTERNAL,
+                    "Сервис пользователей недоступен."
+            );
+        }
+
+        if (!(request.getPayload() instanceof Long userId)
+                || userId <= 0) {
+            return Response.error(
+                    request.getRequestId(),
+                    ErrorCode.VALIDATION,
+                    "Передан некорректный идентификатор пользователя."
+            );
+        }
+
+        User user = userService.blockUser(userId);
+
+        return Response.success(
+                request.getRequestId(),
+                "Пользователь успешно заблокирован.",
+                user
+        );
     }
 }

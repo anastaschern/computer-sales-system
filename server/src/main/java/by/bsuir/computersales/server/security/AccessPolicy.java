@@ -28,6 +28,21 @@ public final class AccessPolicy {
                                     RoleType.SALES_MANAGER
                             )
                     ),
+                    // Создание и изменение покупателей.
+                    Map.entry(
+                            RequestType.CREATE_CUSTOMER,
+                            Set.of(
+                                    RoleType.ADMIN,
+                                    RoleType.SALES_MANAGER
+                            )
+                    ),
+                    Map.entry(
+                            RequestType.UPDATE_CUSTOMER,
+                            Set.of(
+                                    RoleType.ADMIN,
+                                    RoleType.SALES_MANAGER
+                            )
+                    ),
                     // Каталог доступен всем трём ролям.
                     Map.entry(
                             RequestType.GET_PRODUCTS,
@@ -46,7 +61,37 @@ public final class AccessPolicy {
                             )
                     ),
 
-                    // Продажи: менеджер — свои, специалист — только
+                                        // Просмотр категорий доступен всем ролям.
+                    Map.entry(
+                            RequestType.GET_CATEGORIES,
+                            Set.of(
+                                    RoleType.ADMIN,
+                                    RoleType.SALES_MANAGER,
+                                    RoleType.INSTALLMENT_SPECIALIST
+                            )
+                    ),
+                    // Управление товарами и категориями — только ADMIN.
+                    Map.entry(
+                            RequestType.CREATE_PRODUCT,
+                            Set.of(RoleType.ADMIN)
+                    ),
+                    Map.entry(
+                            RequestType.UPDATE_PRODUCT,
+                            Set.of(RoleType.ADMIN)
+                    ),
+                    Map.entry(
+                            RequestType.DEACTIVATE_PRODUCT,
+                            Set.of(RoleType.ADMIN)
+                    ),
+                    Map.entry(
+                            RequestType.CREATE_CATEGORY,
+                            Set.of(RoleType.ADMIN)
+                    ),
+                    Map.entry(
+                            RequestType.UPDATE_CATEGORY,
+                            Set.of(RoleType.ADMIN)
+                    ),
+// Продажи: менеджер — свои, специалист — только
                     // продажи, связанные с заявками.
                     Map.entry(
                             RequestType.GET_SALES,
@@ -91,6 +136,7 @@ public final class AccessPolicy {
                             Set.of(RoleType.INSTALLMENT_SPECIALIST)
                     ),
 
+
                     // Графики и платежи.
                     Map.entry(
                             RequestType.GET_PAYMENT_SCHEDULE,
@@ -109,6 +155,27 @@ public final class AccessPolicy {
                                     RoleType.SALES_MANAGER,
                                     RoleType.INSTALLMENT_SPECIALIST
                             )
+                    ),
+                    // Управление пользователями — только администратор.
+                    Map.entry(
+                            RequestType.GET_USERS,
+                            Set.of(RoleType.ADMIN)
+                    ),
+                    Map.entry(
+                            RequestType.GET_USER_BY_ID,
+                            Set.of(RoleType.ADMIN)
+                    ),
+                    Map.entry(
+                            RequestType.CREATE_USER,
+                            Set.of(RoleType.ADMIN)
+                    ),
+                    Map.entry(
+                            RequestType.UPDATE_USER,
+                            Set.of(RoleType.ADMIN)
+                    ),
+                    Map.entry(
+                            RequestType.BLOCK_USER,
+                            Set.of(RoleType.ADMIN)
                     )
             );
 

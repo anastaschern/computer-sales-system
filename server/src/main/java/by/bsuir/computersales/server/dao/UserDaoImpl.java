@@ -86,7 +86,43 @@ public class UserDaoImpl implements UserDao {
             JOIN roles r ON u.role_id = r.role_id
             WHERE u.login = ?
             """;
+    /**
+     * SQL-запрос для создания пользователя.
+     */
+    private static final String CREATE_SQL = """
+            INSERT INTO users (login, password_hash, role_id)
+            SELECT ?, ?, role_id
+            FROM roles
+            WHERE role_name = ?
+            RETURNING user_id
+            """;
 
+    /**
+     * SQL-запрос для изменения пользователя.
+     * Если новый пароль не передан, прежний хеш сохраняется.
+     */
+    private static final String UPDATE_SQL = """
+            UPDATE users
+            SET login = ?,
+                role_id = (
+                    SELECT role_id
+                    FROM roles
+                    WHERE role_name = ?
+                ),
+                password_hash = COALESCE(?, password_hash)
+            WHERE user_id = ?
+              AND is_active = TRUE
+            """;
+
+    /**
+     * SQL-запрос для блокировки пользователя.
+     */
+    private static final String BLOCK_SQL = """
+            UPDATE users
+            SET is_active = FALSE
+            WHERE user_id = ?
+              AND is_active = TRUE
+            """;
     private final DatabaseManager databaseManager;
 
     /**
@@ -227,7 +263,94 @@ public class UserDaoImpl implements UserDao {
             );
         }
     }
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public Long create(String login, String passwordHash, RoleType roleType) {
+        Objects.requireNonNull(login, "Логин не должен быть null");
+        Objects.requireNonNull(passwordHash, "Хеш пароля не должен быть null");
+        Objects.requireNonNull(roleType, "Роль не должна быть null");
 
+        try (Connection connection = databaseManager.getConnection();
+             PreparedStatement statement = connection.prepareStatement(CREATE_SQL)) {
+
+            statement.setString(1, login);
+            statement.setString(2, passwordHash);
+            statement.setString(3, roleType.name());
+
+            try (ResultSet resultSet = statement.executeQuery()) {
+                if (resultSet.next()) {
+                    return resultSet.getLong("user_id");
+                }
+
+                throw new DataAccessException(
+                        "Не удалось создать пользователя: роль не найдена",
+                        new SQLException("Роль " + roleType + " не найдена")
+                );
+            }
+
+        } catch (SQLException exception) {
+            throw new DataAccessException(
+                    "Не удалось создать пользователя",
+                    exception
+            );
+        }
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public boolean update(User user, String passwordHash) {
+        Objects.requireNonNull(user, "Пользователь не должен быть null");
+        Objects.requireNonNull(user.getUserId(), "ID пользователя не должен быть null");
+        Objects.requireNonNull(user.getLogin(), "Логин не должен быть null");
+        Objects.requireNonNull(user.getRole(), "Роль пользователя не должна быть null");
+
+        try (Connection connection = databaseManager.getConnection();
+             PreparedStatement statement = connection.prepareStatement(UPDATE_SQL)) {
+
+            statement.setString(1, user.getLogin());
+            statement.setString(2, user.getRole().getRoleType().name());
+            statement.setString(3, passwordHash);
+            statement.setLong(4, user.getUserId());
+
+            return statement.executeUpdate() > 0;
+
+        } catch (SQLException exception) {
+            throw new DataAccessException(
+                    "Не удалось обновить пользователя",
+                    exception
+            );
+        }
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public boolean block(Long userId) {
+        if (userId == null || userId <= 0) {
+            throw new IllegalArgumentException(
+                    "Идентификатор пользователя должен быть положительным"
+            );
+        }
+
+        try (Connection connection = databaseManager.getConnection();
+             PreparedStatement statement = connection.prepareStatement(BLOCK_SQL)) {
+
+            statement.setLong(1, userId);
+
+            return statement.executeUpdate() > 0;
+
+        } catch (SQLException exception) {
+            throw new DataAccessException(
+                    "Не удалось заблокировать пользователя",
+                    exception
+            );
+        }
+    }
     /**
      * Преобразует текущую строку результата SQL-запроса в объект User.
      *

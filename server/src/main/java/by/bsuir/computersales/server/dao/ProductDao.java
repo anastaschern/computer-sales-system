@@ -32,4 +32,28 @@ public interface ProductDao {
      * @return список активных товаров
      */
     List<Product> findAllActive();
+
+    /**
+     * Создаёт новый товар.
+     *
+     * @param product товар
+     * @return идентификатор созданного товара
+     */
+    Long create(Product product);
+
+    /**
+     * Обновляет сведения о товаре.
+     *
+     * @param product товар с обновлёнными данными
+     * @return true, если товар найден и обновлён
+     */
+    boolean update(Product product);
+
+    /**
+     * Деактивирует товар без физического удаления.
+     *
+     * @param productId идентификатор товара
+     * @return true, если товар найден и деактивирован
+     */
+    boolean deactivate(Long productId);
 }

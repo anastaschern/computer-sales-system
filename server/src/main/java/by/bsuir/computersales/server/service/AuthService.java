@@ -112,6 +112,16 @@ public class AuthService {
     }
 
     /**
+     * Завершает все сессии указанного пользователя.
+     *
+     * @param userId идентификатор пользователя
+     * @return количество завершённых сессий
+     */
+    public int invalidateUserSessions(Long userId) {
+        return sessionManager.invalidateUserSessions(userId);
+    }
+
+    /**
      * Получает идентификатор авторизованного пользователя.
      *
      * При проверке действительности токена

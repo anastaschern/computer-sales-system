@@ -132,6 +132,48 @@ class SessionManagerTest {
     }
 
     @Test
+    void invalidateUserSessionsShouldRemoveOnlySpecifiedUserSessions() {
+        String firstUserToken = sessionManager.createSession(1L);
+        String secondUserToken = sessionManager.createSession(1L);
+        String otherUserToken = sessionManager.createSession(2L);
+
+        int invalidatedCount = sessionManager.invalidateUserSessions(1L);
+
+        assertEquals(2, invalidatedCount);
+        assertEquals(1, sessionManager.getActiveSessionCount());
+
+        assertThrows(
+                AuthenticationException.class,
+                () -> sessionManager.getUserId(firstUserToken)
+        );
+
+        assertThrows(
+                AuthenticationException.class,
+                () -> sessionManager.getUserId(secondUserToken)
+        );
+
+        assertEquals(2L, sessionManager.getUserId(otherUserToken));
+    }
+
+    @Test
+    void invalidateUserSessionsShouldRejectInvalidUserId() {
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> sessionManager.invalidateUserSessions(null)
+        );
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> sessionManager.invalidateUserSessions(0L)
+        );
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> sessionManager.invalidateUserSessions(-1L)
+        );
+    }
+
+    @Test
     void invalidateSessionShouldHandleNullToken() {
         sessionManager.createSession(1L);
 

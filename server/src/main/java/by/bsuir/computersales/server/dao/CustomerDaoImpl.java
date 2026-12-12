@@ -19,9 +19,6 @@ import java.util.Optional;
  */
 public class CustomerDaoImpl implements CustomerDao {
 
-    /**
-     * SQL-запрос для получения всех покупателей.
-     */
     private static final String FIND_ALL_SQL = """
             SELECT customer_id,
                    full_name,
@@ -32,9 +29,6 @@ public class CustomerDaoImpl implements CustomerDao {
             ORDER BY customer_id
             """;
 
-    /**
-     * SQL-запрос для поиска покупателя по идентификатору.
-     */
     private static final String FIND_BY_ID_SQL = """
             SELECT customer_id,
                    full_name,
@@ -45,13 +39,28 @@ public class CustomerDaoImpl implements CustomerDao {
             WHERE customer_id = ?
             """;
 
+    private static final String CREATE_SQL = """
+            INSERT INTO customers (
+                full_name,
+                phone,
+                email,
+                document_reference
+            )
+            VALUES (?, ?, ?, ?)
+            RETURNING customer_id
+            """;
+
+    private static final String UPDATE_SQL = """
+            UPDATE customers
+            SET full_name = ?,
+                phone = ?,
+                email = ?,
+                document_reference = ?
+            WHERE customer_id = ?
+            """;
+
     private final DatabaseManager databaseManager;
 
-    /**
-     * Создаёт DAO покупателей.
-     *
-     * @param databaseManager менеджер подключений к базе данных
-     */
     public CustomerDaoImpl(DatabaseManager databaseManager) {
         this.databaseManager = Objects.requireNonNull(
                 databaseManager,
@@ -59,15 +68,13 @@ public class CustomerDaoImpl implements CustomerDao {
         );
     }
 
-    /**
-     * {@inheritDoc}
-     */
     @Override
     public List<Customer> findAll() {
         List<Customer> customers = new ArrayList<>();
 
         try (Connection connection = databaseManager.getConnection();
-             PreparedStatement statement = connection.prepareStatement(FIND_ALL_SQL);
+             PreparedStatement statement =
+                     connection.prepareStatement(FIND_ALL_SQL);
              ResultSet resultSet = statement.executeQuery()) {
 
             while (resultSet.next()) {
@@ -84,9 +91,6 @@ public class CustomerDaoImpl implements CustomerDao {
         }
     }
 
-    /**
-     * {@inheritDoc}
-     */
     @Override
     public Optional<Customer> findById(Long customerId) {
         if (customerId == null || customerId <= 0) {
@@ -96,7 +100,8 @@ public class CustomerDaoImpl implements CustomerDao {
         }
 
         try (Connection connection = databaseManager.getConnection();
-             PreparedStatement statement = connection.prepareStatement(FIND_BY_ID_SQL)) {
+             PreparedStatement statement =
+                     connection.prepareStatement(FIND_BY_ID_SQL)) {
 
             statement.setLong(1, customerId);
 
@@ -116,13 +121,79 @@ public class CustomerDaoImpl implements CustomerDao {
         }
     }
 
-    /**
-     * Преобразует строку результата SQL-запроса в объект Customer.
-     *
-     * @param resultSet результат SQL-запроса
-     * @return объект покупателя
-     * @throws SQLException при ошибке чтения данных
-     */
+    @Override
+    public Long create(Customer customer) {
+        Objects.requireNonNull(
+                customer,
+                "Покупатель не должен быть null"
+        );
+
+        try (Connection connection = databaseManager.getConnection();
+             PreparedStatement statement =
+                     connection.prepareStatement(CREATE_SQL)) {
+
+            setCustomerParameters(statement, customer);
+
+            try (ResultSet resultSet = statement.executeQuery()) {
+                if (!resultSet.next()) {
+                    throw new SQLException(
+                            "База данных не вернула идентификатор покупателя"
+                    );
+                }
+
+                return resultSet.getLong("customer_id");
+            }
+
+        } catch (SQLException exception) {
+            throw new DataAccessException(
+                    "Не удалось создать покупателя",
+                    exception
+            );
+        }
+    }
+
+    @Override
+    public boolean update(Customer customer) {
+        Objects.requireNonNull(
+                customer,
+                "Покупатель не должен быть null"
+        );
+
+        if (customer.getCustomerId() == null
+                || customer.getCustomerId() <= 0) {
+            throw new IllegalArgumentException(
+                    "Идентификатор покупателя должен быть положительным"
+            );
+        }
+
+        try (Connection connection = databaseManager.getConnection();
+             PreparedStatement statement =
+                     connection.prepareStatement(UPDATE_SQL)) {
+
+            setCustomerParameters(statement, customer);
+            statement.setLong(5, customer.getCustomerId());
+
+            return statement.executeUpdate() > 0;
+
+        } catch (SQLException exception) {
+            throw new DataAccessException(
+                    "Не удалось обновить сведения о покупателе",
+                    exception
+            );
+        }
+    }
+
+    private void setCustomerParameters(
+            PreparedStatement statement,
+            Customer customer
+    ) throws SQLException {
+
+        statement.setString(1, customer.getFullName());
+        statement.setString(2, customer.getPhone());
+        statement.setString(3, customer.getEmail());
+        statement.setString(4, customer.getDocumentReference());
+    }
+
     private Customer mapRow(ResultSet resultSet) throws SQLException {
         return new Customer(
                 resultSet.getLong("customer_id"),
