@@ -52,6 +52,7 @@ public class MainView extends BorderPane {
     private final Button refreshButton;
     private final Button logoutButton;
     private final Label statusLabel;
+    private final Button reportButton;
 
     public MainView(User user, ClientAuthService authService) {
         if (user == null) {
@@ -75,6 +76,7 @@ public class MainView extends BorderPane {
 
         createSaleButton = new Button("Оформить продажу");
         auditLogButton = new Button("Журнал аудита");
+        reportButton = new Button("Отчёты");
         products = FXCollections.observableArrayList();
         filteredProducts = new FilteredList<>(products, product -> true);
 
@@ -141,6 +143,7 @@ public class MainView extends BorderPane {
         refreshButton.setOnAction(event -> loadProducts());
         createSaleButton.setOnAction(event -> openSaleDialog());
         auditLogButton.setOnAction(event -> openAuditLogDialog());
+        reportButton.setOnAction(event -> openReportDialog());
 
         if (!canCreateSales) {
             createSaleButton.setVisible(false);
@@ -151,12 +154,14 @@ public class MainView extends BorderPane {
             auditLogButton.setVisible(false);
             auditLogButton.setManaged(false);
         }
+
         HBox toolbar = new HBox(
                 10,
                 searchField,
                 refreshButton,
                 createSaleButton,
-                auditLogButton
+                auditLogButton,
+                reportButton
         );
         toolbar.setAlignment(Pos.CENTER_LEFT);
         HBox.setHgrow(searchField, Priority.ALWAYS);
@@ -328,7 +333,36 @@ public class MainView extends BorderPane {
 
         dialog.showAndWait();
     }
+    /**
+     * Открывает окно формирования системных отчётов.
+     */
+    private void openReportDialog() {
+        User currentUser = authService.getCurrentUser();
 
+        if (currentUser == null
+                || currentUser.getRole() == null
+                || currentUser.getRole().getRoleType() == null) {
+            Alert alert = new Alert(Alert.AlertType.ERROR);
+            alert.setTitle("Ошибка доступа");
+            alert.setHeaderText("Не удалось определить роль пользователя");
+            alert.setContentText(
+                    "Повторно войдите в систему."
+            );
+            alert.showAndWait();
+            return;
+        }
+
+        ReportDialog dialog = new ReportDialog(
+                authService,
+                currentUser.getRole().getRoleType()
+        );
+
+        if (getScene() != null) {
+            dialog.initOwner(getScene().getWindow());
+        }
+
+        dialog.showAndWait();
+    }
     /**
      * Открывает окно оформления продажи.
      */
