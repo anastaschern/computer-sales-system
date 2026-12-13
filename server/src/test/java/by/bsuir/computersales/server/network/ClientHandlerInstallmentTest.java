@@ -18,6 +18,8 @@ import by.bsuir.computersales.server.service.*;
 import by.bsuir.computersales.server.testutil.DatabaseTestSupport;
 import org.junit.jupiter.api.*;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.math.BigDecimal;
@@ -84,6 +86,11 @@ class ClientHandlerInstallmentTest {
     private boolean documentReferenceCaptured;
     @BeforeAll
     static void setUpDatabase() {
+        Assumptions.assumeTrue(
+                Files.exists(Path.of("../server-test.properties")),
+                "Тесты ClientHandlerInstallmentTest требуют файл server-test.properties"
+        );
+
         databaseManager =
                 DatabaseTestSupport.createDatabaseManagerOrSkip();
     }

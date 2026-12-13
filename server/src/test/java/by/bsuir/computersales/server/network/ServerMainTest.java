@@ -13,6 +13,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.Assumptions;
 
 import java.net.ServerSocket;
 import java.io.IOException;
@@ -31,6 +32,11 @@ class ServerMainTest {
 
     @BeforeAll
     static void requireTestDatabase() {
+        Assumptions.assumeTrue(
+                Files.exists(Path.of("..", "server-test.properties")),
+                "Тесты ServerMainTest требуют файл server-test.properties"
+        );
+
         testDatabaseManager =
                 DatabaseTestSupport.createDatabaseManagerOrSkip();
     }
