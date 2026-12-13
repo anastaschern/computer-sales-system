@@ -4,7 +4,7 @@ package by.bsuir.computersales.server.dao;
 import by.bsuir.computersales.common.model.InstallmentApplication;
 import by.bsuir.computersales.common.model.PaymentScheduleItem;
 import by.bsuir.computersales.common.model.Sale;
-import by.bsuir.computersales.server.config.ServerConfig;
+import by.bsuir.computersales.common.model.PaymentType;
 import by.bsuir.computersales.server.database.DatabaseManager;
 import by.bsuir.computersales.server.exception.DataAccessException;
 import by.bsuir.computersales.server.testutil.DatabaseTestSupport;
@@ -15,7 +15,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
-import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
@@ -33,6 +32,8 @@ class PaymentScheduleDaoImplTest {
     private SaleDao saleDao;
 
     private Long applicationId;
+    private Sale installmentSale;
+    private Long otherApplicationId;
 
     @BeforeAll
     static void setUpDatabase() {
@@ -57,11 +58,15 @@ class PaymentScheduleDaoImplTest {
 
         saleDao = new SaleDaoImpl(databaseManager);
 
-        // Продажа № 3 имеет тип INSTALLMENT.
-        Sale sale = saleDao.findById(3L)
+        // Находим продажу с оплатой в рассрочку.
+        installmentSale = saleDao.findAll().stream()
+                .filter(item ->
+                        item.getPaymentType() == PaymentType.INSTALLMENT
+                )
+                .findFirst()
                 .orElseThrow(() ->
                         new IllegalStateException(
-                                "Тестовая продажа № 3 не найдена"
+                                "Тестовая продажа с оплатой в рассрочку не найдена"
                         )
                 );
 
@@ -69,7 +74,7 @@ class PaymentScheduleDaoImplTest {
         InstallmentApplication application =
                 new InstallmentApplication();
 
-        application.setSale(sale);
+        application.setSale(installmentSale);
         application.setTermMonths(6);
 
         applicationId = applicationDao.create(application);
@@ -77,35 +82,15 @@ class PaymentScheduleDaoImplTest {
 
     @AfterEach
     void cleanUp() {
-        if (applicationId == null) {
-            return;
-        }
-
-        String deleteScheduleSql = """
-                DELETE FROM payment_schedule
-                WHERE application_id = ?
-                """;
-
-        String deleteApplicationSql = """
-                DELETE FROM installment_applications
-                WHERE application_id = ?
-                """;
-
         try (Connection connection =
                      databaseManager.getConnection()) {
 
-            try (PreparedStatement statement =
-                         connection.prepareStatement(deleteScheduleSql)) {
-
-                statement.setLong(1, applicationId);
-                statement.executeUpdate();
+            if (applicationId != null) {
+                deleteApplicationData(connection, applicationId);
             }
 
-            try (PreparedStatement statement =
-                         connection.prepareStatement(deleteApplicationSql)) {
-
-                statement.setLong(1, applicationId);
-                statement.executeUpdate();
+            if (otherApplicationId != null) {
+                deleteApplicationData(connection, otherApplicationId);
             }
 
         } catch (SQLException e) {
@@ -113,6 +98,38 @@ class PaymentScheduleDaoImplTest {
                     "Не удалось очистить тестовые данные",
                     e
             );
+        } finally {
+            applicationId = null;
+            otherApplicationId = null;
+        }
+    }
+
+    private void deleteApplicationData(
+            Connection connection,
+            Long id) throws SQLException {
+
+        try (PreparedStatement statement =
+                     connection.prepareStatement(
+                             """
+                             DELETE FROM payment_schedule
+                             WHERE application_id = ?
+                             """
+                     )) {
+
+            statement.setLong(1, id);
+            statement.executeUpdate();
+        }
+
+        try (PreparedStatement statement =
+                     connection.prepareStatement(
+                             """
+                             DELETE FROM installment_applications
+                             WHERE application_id = ?
+                             """
+                     )) {
+
+            statement.setLong(1, id);
+            statement.executeUpdate();
         }
     }
 
@@ -190,17 +207,56 @@ class PaymentScheduleDaoImplTest {
 
     @Test
     void deleteByApplicationIdShouldDeleteOnlySelectedSchedule() {
-        paymentScheduleDao.createAll(List.of(
-                createItem(1, LocalDate.of(2027, 1, 15), "500.00"),
-                createItem(2, LocalDate.of(2027, 2, 15), "500.00")
-        ));
+        // Создаём вторую заявку для той же продажи.
+        InstallmentApplication otherApplication =
+                new InstallmentApplication();
 
+        Sale otherSale = findAnotherSaleWithoutApplication();
+        otherApplication.setSale(otherSale);
+        otherApplication.setTermMonths(6);
+
+        otherApplicationId = applicationDao.create(otherApplication);
+
+        // Создаём расписание для первой заявки.
+        paymentScheduleDao.create(
+                createItem(
+                        1,
+                        LocalDate.of(2027, 1, 15),
+                        "500.00"
+                )
+        );
+
+        // Создаём расписание для второй заявки.
+        InstallmentApplication savedOtherApplication =
+                applicationDao.findById(otherApplicationId)
+                        .orElseThrow();
+
+        paymentScheduleDao.create(
+                new PaymentScheduleItem(
+                        savedOtherApplication,
+                        1,
+                        LocalDate.of(2027, 1, 15),
+                        new BigDecimal("700.00")
+                )
+        );
+
+        // Удаляем расписание только первой заявки.
         paymentScheduleDao.deleteByApplicationId(applicationId);
 
-        List<PaymentScheduleItem> result =
+        List<PaymentScheduleItem> deletedSchedule =
                 paymentScheduleDao.findByApplicationId(applicationId);
 
-        assertTrue(result.isEmpty());
+        List<PaymentScheduleItem> otherSchedule =
+                paymentScheduleDao.findByApplicationId(otherApplicationId);
+
+        assertTrue(deletedSchedule.isEmpty());
+
+        assertEquals(1, otherSchedule.size());
+        assertEquals(
+                0,
+                new BigDecimal("700.00")
+                        .compareTo(otherSchedule.get(0).getPlannedAmount())
+        );
     }
 
     @Test
@@ -261,7 +317,51 @@ class PaymentScheduleDaoImplTest {
                 () -> paymentScheduleDao.createAll(List.of())
         );
     }
+    private Sale findAnotherSaleWithoutApplication() {
+        String sql = """
+            SELECT s.sale_id
+            FROM sales s
+            WHERE s.payment_type = 'INSTALLMENT'
+              AND s.sale_id <> ?
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM installment_applications ia
+                  WHERE ia.sale_id = s.sale_id
+              )
+            ORDER BY s.sale_id
+            LIMIT 1
+            """;
 
+        try (Connection connection = databaseManager.getConnection();
+             PreparedStatement statement =
+                     connection.prepareStatement(sql)) {
+
+            statement.setLong(1, installmentSale.getSaleId());
+
+            try (var result = statement.executeQuery()) {
+                if (!result.next()) {
+                    throw new IllegalStateException(
+                            "Не найдена другая продажа без заявки на рассрочку"
+                    );
+                }
+
+                Long saleId = result.getLong("sale_id");
+
+                return saleDao.findById(saleId)
+                        .orElseThrow(() ->
+                                new IllegalStateException(
+                                        "Продажа для второго расписания не найдена"
+                                )
+                        );
+            }
+
+        } catch (SQLException e) {
+            throw new RuntimeException(
+                    "Не удалось найти другую продажу для теста",
+                    e
+            );
+        }
+    }
     private PaymentScheduleItem createItem(
             int paymentNumber,
             LocalDate dueDate,

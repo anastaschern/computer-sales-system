@@ -7,10 +7,11 @@ import by.bsuir.computersales.common.model.PaymentMethod;
 import by.bsuir.computersales.common.model.PaymentPurpose;
 import by.bsuir.computersales.common.model.PaymentScheduleItem;
 import by.bsuir.computersales.common.model.Sale;
-import by.bsuir.computersales.server.config.ServerConfig;
+import by.bsuir.computersales.common.model.PaymentType;
 import by.bsuir.computersales.server.database.DatabaseManager;
 import by.bsuir.computersales.server.exception.ValidationException;
 import by.bsuir.computersales.server.testutil.DatabaseTestSupport;
+import by.bsuir.computersales.common.model.PaymentType;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -18,7 +19,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
-import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
@@ -61,11 +61,14 @@ class PaymentDaoImplTest {
         applicationDao = new InstallmentApplicationDaoImpl(databaseManager);
         saleDao = new SaleDaoImpl(databaseManager);
 
-        // Продажа № 3 имеет тип INSTALLMENT.
-        Sale sale = saleDao.findById(3L)
+        Sale sale = saleDao.findAll().stream()
+                .filter(item ->
+                        item.getPaymentType() == PaymentType.INSTALLMENT
+                )
+                .findFirst()
                 .orElseThrow(() ->
                         new IllegalStateException(
-                                "Тестовая продажа № 3 не найдена"
+                                "Тестовая продажа с оплатой в рассрочку не найдена"
                         )
                 );
 
@@ -153,7 +156,7 @@ class PaymentDaoImplTest {
 
     @Test
     void createShouldSaveFullPayment() {
-        Sale sale = getSale(1L);
+        Sale sale = findSaleByPaymentType(PaymentType.FULL_PAYMENT);
 
         Payment payment = createPayment(
                 sale,
@@ -171,7 +174,10 @@ class PaymentDaoImplTest {
                 .orElseThrow();
 
         assertEquals(paymentId, result.getPaymentId());
-        assertEquals(1L, result.getSale().getSaleId());
+        assertEquals(
+                sale.getSaleId(),
+                result.getSale().getSaleId()
+        );
         assertNull(result.getApplication());
         assertNull(result.getPaymentNumber());
         assertEquals(
@@ -192,7 +198,7 @@ class PaymentDaoImplTest {
 
     @Test
     void findBySaleIdShouldReturnPaymentsForSelectedSale() {
-        Sale sale = getSale(1L);
+        Sale sale = findSaleByPaymentType(PaymentType.FULL_PAYMENT);
 
         Payment payment = createPayment(
                 sale,
@@ -205,7 +211,7 @@ class PaymentDaoImplTest {
         paymentDao.create(payment);
 
         List<Payment> result =
-                paymentDao.findBySaleId(1L);
+                paymentDao.findBySaleId(sale.getSaleId());
 
         assertNotNull(result);
         assertFalse(result.isEmpty());
@@ -219,7 +225,9 @@ class PaymentDaoImplTest {
 
     @Test
     void findByApplicationIdShouldReturnInstallmentPayments() {
-        Sale sale = getSale(3L);
+        Sale sale = getSale(
+                getApplication().getSale().getSaleId()
+        );
         InstallmentApplication application = getApplication();
 
         paymentScheduleDao.create(
@@ -258,7 +266,7 @@ class PaymentDaoImplTest {
 
     @Test
     void findAllShouldContainCreatedPayment() {
-        Sale sale = getSale(1L);
+        Sale sale = findSaleByPaymentType(PaymentType.FULL_PAYMENT);
 
         Payment payment = createPayment(
                 sale,
@@ -343,6 +351,19 @@ class PaymentDaoImplTest {
         );
     }
 
+    private Sale findSaleByPaymentType(PaymentType paymentType) {
+        return saleDao.findAll().stream()
+                .filter(sale -> sale.getPaymentType() == paymentType)
+                .findFirst()
+                .orElseThrow(() ->
+                        new IllegalStateException(
+                                "Продажа с типом оплаты "
+                                        + paymentType
+                                        + " не найдена"
+                        )
+                );
+    }
+
     private Sale getSale(Long saleId) {
         return saleDao.findById(saleId)
                 .orElseThrow(() ->
@@ -408,7 +429,7 @@ class PaymentDaoImplTest {
                         connection -> {
                             applicationDao.lockById(
                                     connection,
-                                    999999L
+                                    Long.MAX_VALUE
                             );
                             return null;
                         }
