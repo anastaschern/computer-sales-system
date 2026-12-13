@@ -10,6 +10,7 @@ import by.bsuir.computersales.common.protocol.Response;
 import by.bsuir.computersales.common.protocol.ResponseStatus;
 import by.bsuir.computersales.client.view.CustomerDialog;
 import by.bsuir.computersales.common.model.RoleType;
+import by.bsuir.computersales.common.model.Sale;
 
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
@@ -54,6 +55,8 @@ public class MainView extends BorderPane {
     private final Button applicationsButton;
     private final Button paymentsButton;
     private final Button usersButton;
+    private final Button salesButton;
+    private final boolean canViewSales;
 
     private final boolean canManageUsers;
     private final boolean canViewPayments;
@@ -101,6 +104,9 @@ public class MainView extends BorderPane {
         canViewPayments = user.getRole() != null
                 && (user.getRole().getRoleType() == RoleType.SALES_MANAGER
                 || user.getRole().getRoleType() == RoleType.INSTALLMENT_SPECIALIST);
+        canViewSales = user.getRole() != null
+                && (user.getRole().getRoleType() == RoleType.SALES_MANAGER
+                || user.getRole().getRoleType() == RoleType.INSTALLMENT_SPECIALIST);
 
         createSaleButton = new Button("Оформить продажу");
         auditLogButton = new Button("Журнал аудита");
@@ -117,6 +123,7 @@ public class MainView extends BorderPane {
         logoutButton = new Button("Выйти из системы");
         statusLabel = new Label("Загрузка каталога...");
         usersButton = new Button("Пользователи");
+        salesButton = new Button("Продажи");
         createHeader(user);
         createCatalog();
         createFooter();
@@ -185,7 +192,7 @@ public class MainView extends BorderPane {
         );
         reportButton.setOnAction(event -> openReportDialog());
         usersButton.setOnAction(event -> openUsersDialog());
-
+        salesButton.setOnAction(event -> openSalesDialog());
         if (!canCreateSales) {
             createSaleButton.setVisible(false);
             createSaleButton.setManaged(false);
@@ -201,6 +208,10 @@ public class MainView extends BorderPane {
         if (!canViewPayments) {
             paymentsButton.setVisible(false);
             paymentsButton.setManaged(false);
+        }
+        if (!canViewSales) {
+            salesButton.setVisible(false);
+            salesButton.setManaged(false);
         }
         if (!canManageCustomers) {
             customersButton.setVisible(false);
@@ -223,6 +234,7 @@ public class MainView extends BorderPane {
                 createSaleButton,
                 customersButton,
                 applicationsButton,
+                salesButton,
                 paymentsButton,
                 auditLogButton,
                 usersButton,
@@ -491,6 +503,19 @@ public class MainView extends BorderPane {
         }
 
         UsersDialog dialog = new UsersDialog(authService);
+
+        if (getScene() != null) {
+            dialog.initOwner(getScene().getWindow());
+        }
+
+        dialog.showAndWait();
+    }
+    private void openSalesDialog() {
+        if (!canViewSales) {
+            return;
+        }
+
+        SalesDialog dialog = new SalesDialog(authService);
 
         if (getScene() != null) {
             dialog.initOwner(getScene().getWindow());
