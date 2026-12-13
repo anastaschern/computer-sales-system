@@ -49,7 +49,9 @@ public class MainView extends BorderPane {
     private final Button createSaleButton;
     private final Button auditLogButton;
     private final Button customersButton;
+    private final Button productManagementButton;
 
+    private final boolean canManageProducts;
     private final boolean canCreateSales;
     private final boolean canViewAuditLog;
     private final boolean canManageCustomers;
@@ -83,9 +85,13 @@ public class MainView extends BorderPane {
                 && (user.getRole().getRoleType() == RoleType.ADMIN
                 || user.getRole().getRoleType() == RoleType.SALES_MANAGER);
 
+        canManageProducts = user.getRole() != null
+                && user.getRole().getRoleType() == RoleType.ADMIN;
+
         createSaleButton = new Button("Оформить продажу");
         auditLogButton = new Button("Журнал аудита");
         customersButton = new Button("Покупатели");
+        productManagementButton = new Button("Управление товарами");
         reportButton = new Button("Отчёты");
         products = FXCollections.observableArrayList();
         filteredProducts = new FilteredList<>(products, product -> true);
@@ -154,6 +160,9 @@ public class MainView extends BorderPane {
         createSaleButton.setOnAction(event -> openSaleDialog());
         auditLogButton.setOnAction(event -> openAuditLogDialog());
         customersButton.setOnAction(event -> openCustomerDialog());
+        productManagementButton.setOnAction(
+                event -> openProductManagementDialog()
+        );
         reportButton.setOnAction(event -> openReportDialog());
 
         if (!canCreateSales) {
@@ -169,16 +178,22 @@ public class MainView extends BorderPane {
             customersButton.setVisible(false);
             customersButton.setManaged(false);
         }
+        if (!canManageProducts) {
+            productManagementButton.setVisible(false);
+            productManagementButton.setManaged(false);
+        }
 
         HBox toolbar = new HBox(
                 10,
                 searchField,
                 refreshButton,
+                productManagementButton,
                 createSaleButton,
                 customersButton,
                 auditLogButton,
                 reportButton
         );
+
         toolbar.setAlignment(Pos.CENTER_LEFT);
         HBox.setHgrow(searchField, Priority.ALWAYS);
 
@@ -336,6 +351,25 @@ public class MainView extends BorderPane {
     private boolean contains(String value, String query) {
         return value != null
                 && value.toLowerCase(Locale.ROOT).contains(query);
+    }
+    /**
+     * Открывает окно управления товарами.
+     */
+    private void openProductManagementDialog() {
+        if (!canManageProducts) {
+            return;
+        }
+
+        ProductEditDialog dialog = new ProductEditDialog(authService);
+
+        if (getScene() != null) {
+            dialog.initOwner(getScene().getWindow());
+        }
+
+        dialog.showAndWait();
+
+        // Обновляем каталог после возможного изменения товаров.
+        loadProducts();
     }
 
     /**
