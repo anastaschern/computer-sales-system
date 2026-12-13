@@ -9,34 +9,33 @@ import by.bsuir.computersales.common.model.RoleType;
 import by.bsuir.computersales.common.protocol.RequestType;
 import by.bsuir.computersales.common.protocol.Response;
 import by.bsuir.computersales.common.protocol.ResponseStatus;
-import javafx.beans.property.ReadOnlyStringWrapper;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.concurrent.Task;
 import javafx.geometry.Insets;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
-import javafx.scene.control.ButtonBar;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
-import javafx.scene.control.TextInputDialog;
+import javafx.scene.control.TextArea;
 import javafx.scene.layout.HBox;
-import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
+import javafx.util.StringConverter;
 
 import java.io.Serializable;
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
+import java.util.function.Consumer;
 
 /**
- * Окно просмотра и рассмотрения заявок на рассрочку.
+ * Диалог просмотра и рассмотрения заявок на рассрочку.
  */
 public class ApplicationsDialog extends Dialog<Void> {
 
@@ -44,7 +43,8 @@ public class ApplicationsDialog extends Dialog<Void> {
             DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm");
 
     private final ClientAuthService authService;
-    private final boolean canReview;
+    private final RoleType currentRole;
+    private final boolean canReviewApplications;
 
     private final ObservableList<InstallmentApplication> applications =
             FXCollections.observableArrayList();
@@ -52,206 +52,283 @@ public class ApplicationsDialog extends Dialog<Void> {
     private final TableView<InstallmentApplication> applicationTable =
             new TableView<>();
 
-    private final ComboBox<String> statusFilter = new ComboBox<>();
+    private final ComboBox<InstallmentApplicationStatus> statusFilter =
+            new ComboBox<>();
 
     private final Button refreshButton = new Button("Обновить");
-    private final Button reviewButton = new Button("Рассмотреть заявку");
+    private final Button reviewButton = new Button("Рассмотреть");
+    private final Button scheduleButton = new Button("График платежей");
 
     private final Label statusLabel = new Label("Загрузка заявок...");
 
     public ApplicationsDialog(
             ClientAuthService authService,
-            RoleType roleType
+            RoleType currentRole
     ) {
         if (authService == null) {
             throw new IllegalArgumentException(
-                    "Сервис авторизации не может быть null."
+                    "Сервис авторизации не должен быть null."
             );
         }
-        if (roleType == null) {
+
+        if (currentRole == null) {
             throw new IllegalArgumentException(
-                    "Роль пользователя не может быть null."
-            );
-        }
-        if (roleType != RoleType.SALES_MANAGER
-                && roleType != RoleType.INSTALLMENT_SPECIALIST) {
-            throw new IllegalArgumentException(
-                    "Просмотр заявок недоступен для этой роли."
+                    "Роль пользователя не должна быть null."
             );
         }
 
         this.authService = authService;
-        this.canReview = roleType == RoleType.INSTALLMENT_SPECIALIST;
+        this.currentRole = currentRole;
+
+        this.canReviewApplications =
+                currentRole == RoleType.INSTALLMENT_SPECIALIST;
 
         setTitle("Заявки на рассрочку");
-        setHeaderText(canReview
-                ? "Просмотр и рассмотрение заявок на рассрочку"
-                : "Заявки на рассрочку, оформленные вами");
+        setHeaderText("Просмотр и рассмотрение заявок");
+        setResizable(true);
 
-        getDialogPane().getButtonTypes().add(
-                new ButtonType("Закрыть", ButtonBar.ButtonData.CANCEL_CLOSE)
-        );
+        createFilter();
+        createTable();
+        createButtons();
+        createLayout();
+
+        getDialogPane().getButtonTypes().add(ButtonType.CLOSE);
         getDialogPane().setPrefSize(1050, 620);
-
-        configureFilter();
-        configureTable();
-        configureActions();
-        getDialogPane().setContent(createContent());
 
         setOnShown(event -> loadApplications());
     }
 
-    private void configureFilter() {
-        statusFilter.setItems(FXCollections.observableArrayList(
-                "Все статусы",
-                "Создана",
-                "На рассмотрении",
-                "Одобрена",
-                "Отклонена",
-                "Возвращена",
-                "В процессе",
-                "Завершена"
-        ));
+    private void createFilter() {
+        statusFilter.setPromptText("Фильтр по статусу");
+        statusFilter.setPrefWidth(230);
+
+        statusFilter.getItems().add(null);
+        statusFilter.getItems().addAll(
+                InstallmentApplicationStatus.values()
+        );
+
+        statusFilter.setConverter(
+                new StringConverter<>() {
+                    @Override
+                    public String toString(
+                            InstallmentApplicationStatus status
+                    ) {
+                        return status == null
+                                ? "Все статусы"
+                                : getStatusLabel(status);
+                    }
+
+                    @Override
+                    public InstallmentApplicationStatus fromString(
+                            String value
+                    ) {
+                        return null;
+                    }
+                }
+        );
+
         statusFilter.getSelectionModel().selectFirst();
-        statusFilter.setOnAction(event -> applyStatusFilter());
+
+        statusFilter.valueProperty().addListener(
+                (observable, oldValue, newValue) ->
+                        applyStatusFilter()
+        );
     }
 
-    private void configureTable() {
+    private void createTable() {
+        applicationTable.setItems(applications);
+        applicationTable.setPlaceholder(
+                new Label("Заявки не найдены.")
+        );
+        applicationTable.setColumnResizePolicy(
+                TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN
+        );
+
         TableColumn<InstallmentApplication, String> idColumn =
-                new TableColumn<>("№ заявки");
-        idColumn.setCellValueFactory(cell ->
-                textValue(cell.getValue().getApplicationId()));
+                createColumn(
+                        "№ заявки",
+                        application -> valueOf(
+                                application.getApplicationId()
+                        )
+                );
 
         TableColumn<InstallmentApplication, String> saleColumn =
-                new TableColumn<>("№ продажи");
-        saleColumn.setCellValueFactory(cell -> {
-            InstallmentApplication application = cell.getValue();
-            return textValue(application.getSale() == null
-                    ? null : application.getSale().getSaleId());
-        });
+                createColumn(
+                        "№ продажи",
+                        application -> application.getSale() == null
+                                ? ""
+                                : valueOf(
+                                application.getSale().getSaleId()
+                        )
+                );
 
-        TableColumn<InstallmentApplication, String> customerColumn =
-                new TableColumn<>("Покупатель");
-        customerColumn.setCellValueFactory(cell -> {
-            InstallmentApplication application = cell.getValue();
-            return textValue(application.getSale() == null
-                    || application.getSale().getCustomer() == null
-                    ? null : application.getSale().getCustomer().getFullName());
-        });
+        TableColumn<InstallmentApplication, String> managerColumn =
+                createColumn(
+                        "Сотрудник",
+                        application -> {
+                            if (application.getSale() == null
+                                    || application.getSale().getUser() == null) {
+                                return "";
+                            }
+
+                            return valueOf(
+                                    application.getSale()
+                                            .getUser()
+                                            .getLogin()
+                            );
+                        }
+                );
 
         TableColumn<InstallmentApplication, String> dateColumn =
-                new TableColumn<>("Дата заявки");
-        dateColumn.setCellValueFactory(cell -> {
-            var date = cell.getValue().getApplicationDate();
-            return textValue(date == null ? null : DATE_FORMAT.format(date));
-        });
+                createColumn(
+                        "Дата подачи",
+                        application -> formatDate(
+                                application.getApplicationDate()
+                        )
+                );
 
         TableColumn<InstallmentApplication, String> termColumn =
-                new TableColumn<>("Срок");
-        termColumn.setCellValueFactory(cell ->
-                textValue(cell.getValue().getTermMonths() + " мес."));
+                createColumn(
+                        "Срок, мес.",
+                        application -> valueOf(
+                                application.getTermMonths()
+                        )
+                );
 
         TableColumn<InstallmentApplication, String> downPaymentColumn =
-                new TableColumn<>("Первоначальный взнос");
-        downPaymentColumn.setCellValueFactory(cell ->
-                textValue(formatMoney(cell.getValue().getDownPaymentAmount())));
+                createColumn(
+                        "Первоначальный взнос",
+                        application -> formatMoney(
+                                application.getDownPaymentAmount()
+                        )
+                );
 
         TableColumn<InstallmentApplication, String> statusColumn =
-                new TableColumn<>("Статус");
-        statusColumn.setCellValueFactory(cell ->
-                textValue(getStatusName(cell.getValue().getStatus())));
+                createColumn(
+                        "Статус",
+                        application -> getStatusLabel(
+                                application.getStatus()
+                        )
+                );
 
-        applicationTable.getColumns().addAll(
+        applicationTable.getColumns().setAll(
                 idColumn,
                 saleColumn,
-                customerColumn,
+                managerColumn,
                 dateColumn,
                 termColumn,
                 downPaymentColumn,
                 statusColumn
         );
-        applicationTable.setItems(applications);
-        applicationTable.setColumnResizePolicy(
-                TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN
-        );
-        applicationTable.setPlaceholder(
-                new Label("Заявки не найдены.")
-        );
+
+        applicationTable.getSelectionModel()
+                .selectedItemProperty()
+                .addListener(
+                        (observable, oldValue, newValue) ->
+                                updateActionButtons()
+                );
     }
 
-    private HBox createContent() {
-        HBox filters = new HBox(
+    private TableColumn<InstallmentApplication, String> createColumn(
+            String title,
+            java.util.function.Function<
+                    InstallmentApplication,
+                    String
+                    > valueProvider
+    ) {
+        TableColumn<InstallmentApplication, String> column =
+                new TableColumn<>(title);
+
+        column.setCellValueFactory(
+                cellData -> new javafx.beans.property.SimpleStringProperty(
+                        valueProvider.apply(cellData.getValue())
+                )
+        );
+
+        return column;
+    }
+
+    private void createButtons() {
+        refreshButton.setOnAction(event -> loadApplications());
+        reviewButton.setOnAction(event -> reviewSelectedApplication());
+        scheduleButton.setOnAction(event -> showSelectedSchedule());
+
+        updateActionButtons();
+    }
+
+    private void createLayout() {
+        HBox filterBox = new HBox(
                 10,
-                new Label("Фильтр по статусу:"),
+                new Label("Статус:"),
                 statusFilter,
-                refreshButton,
-                reviewButton
+                refreshButton
+        );
+
+        HBox actionBox = new HBox(
+                10,
+                reviewButton,
+                scheduleButton
         );
 
         VBox content = new VBox(
                 12,
-                filters,
+                filterBox,
                 applicationTable,
+                actionBox,
                 statusLabel
         );
+
         content.setPadding(new Insets(10));
-        VBox.setVgrow(applicationTable, Priority.ALWAYS);
-        HBox.setHgrow(statusLabel, Priority.ALWAYS);
 
-        return new HBox(content);
+        VBox.setVgrow(applicationTable, javafx.scene.layout.Priority.ALWAYS);
+
+        getDialogPane().setContent(content);
     }
 
-    private void configureActions() {
-        refreshButton.setOnAction(event -> loadApplications());
-        reviewButton.setDisable(true);
-        reviewButton.setVisible(canReview);
-        reviewButton.setManaged(canReview);
-
-        applicationTable.getSelectionModel()
-                .selectedItemProperty()
-                .addListener((observable, oldValue, selected) -> {
-                    reviewButton.setDisable(
-                            !canReview || selected == null
-                                    || !isReviewable(selected)
-                    );
-                });
-
-        reviewButton.setOnAction(event -> {
-            InstallmentApplication selected =
-                    applicationTable.getSelectionModel().getSelectedItem();
-            if (selected != null && isReviewable(selected)) {
-                reviewApplication(selected);
-            }
-        });
-    }
-
+    /**
+     * Загружает заявки с сервера.
+     */
     private void loadApplications() {
-        setBusy(true);
         statusLabel.setText("Загрузка заявок...");
+        setControlsDisabled(true);
 
         Task<List<InstallmentApplication>> task = new Task<>() {
             @Override
-            protected List<InstallmentApplication> call() throws Exception {
-                Response response = authService.sendAuthenticatedRequest(
-                        RequestType.GET_INSTALLMENT_APPLICATIONS,
-                        null
+            protected List<InstallmentApplication> call()
+                    throws Exception {
+
+                Response response =
+                        authService.sendAuthenticatedRequest(
+                                RequestType.GET_INSTALLMENT_APPLICATIONS,
+                                null
+                        );
+
+                checkResponse(
+                        response,
+                        "Не удалось загрузить список заявок."
                 );
-                ensureSuccess(response, "Не удалось загрузить заявки.");
-                if (!(response.getPayload() instanceof List<?> received)) {
+
+                Serializable payload = response.getPayload();
+
+                if (!(payload instanceof List<?> received)) {
                     throw new IllegalStateException(
                             "Сервер вернул некорректный список заявок."
                     );
                 }
 
-                List<InstallmentApplication> result = new ArrayList<>();
+                List<InstallmentApplication> result =
+                        new ArrayList<>();
+
                 for (Object item : received) {
                     if (!(item instanceof InstallmentApplication application)) {
                         throw new IllegalStateException(
-                                "Получен объект неизвестного типа вместо заявки."
+                                "Сервер вернул некорректную запись заявки."
                         );
                     }
+
                     result.add(application);
                 }
+
                 return result;
             }
         };
@@ -259,147 +336,391 @@ public class ApplicationsDialog extends Dialog<Void> {
         task.setOnSucceeded(event -> {
             applications.setAll(task.getValue());
             applyStatusFilter();
-            setBusy(false);
-            statusLabel.setText("Загружено заявок: " + applications.size());
+
+            statusLabel.setText(
+                    "Загружено заявок: " + applications.size()
+            );
+
+            setControlsDisabled(false);
+            updateActionButtons();
         });
 
         task.setOnFailed(event -> {
-            setBusy(false);
-            Throwable error = task.getException();
+            setControlsDisabled(false);
             statusLabel.setText("Ошибка загрузки заявок.");
-            showError("Не удалось загрузить заявки",
-                    error == null ? "Неизвестная ошибка." : error.getMessage());
+
+            showError(
+                    "Ошибка загрузки",
+                    getErrorMessage(task.getException())
+            );
+
+            updateActionButtons();
         });
 
-        startTask(task, "installment-applications-loader");
+        startTask(task);
     }
 
     private void applyStatusFilter() {
-        String selected = statusFilter.getValue();
-        InstallmentApplicationStatus wanted = getStatusByName(selected);
+        InstallmentApplicationStatus selectedStatus =
+                statusFilter.getValue();
 
-        List<InstallmentApplication> filtered = applications.stream()
-                .filter(application -> wanted == null
-                        || application.getStatus() == wanted)
-                .toList();
-
-        applicationTable.setItems(
-                FXCollections.observableArrayList(filtered)
-        );
-        reviewButton.setDisable(
-                !canReview
-                        || applicationTable.getSelectionModel().getSelectedItem() == null
-                        || !isReviewable(applicationTable.getSelectionModel().getSelectedItem())
-        );
-    }
-
-    private void reviewApplication(InstallmentApplication application) {
-        List<DecisionOption> options = List.of(
-                new DecisionOption("Одобрить", InstallmentApplicationStatus.APPROVED),
-                new DecisionOption("Отклонить", InstallmentApplicationStatus.REJECTED),
-                new DecisionOption("Вернуть на уточнение", InstallmentApplicationStatus.RETURNED)
-        );
-
-        javafx.scene.control.ChoiceDialog<DecisionOption> decisionDialog =
-                new javafx.scene.control.ChoiceDialog<>(options.get(0), options);
-        decisionDialog.setTitle("Рассмотрение заявки №"
-                + application.getApplicationId());
-        decisionDialog.setHeaderText("Выберите решение по заявке");
-        decisionDialog.setContentText("Решение:");
-
-        Optional<DecisionOption> decision = decisionDialog.showAndWait();
-        if (decision.isEmpty()) {
+        if (selectedStatus == null) {
+            applicationTable.setItems(applications);
             return;
         }
 
-        String reason = null;
-        InstallmentApplicationStatus decisionStatus =
-                decision.get().status();
+        ObservableList<InstallmentApplication> filtered =
+                FXCollections.observableArrayList();
 
-        if (decisionStatus == InstallmentApplicationStatus.REJECTED
-                || decisionStatus == InstallmentApplicationStatus.RETURNED) {
-            TextInputDialog reasonDialog = new TextInputDialog();
-            reasonDialog.setTitle("Причина решения");
-            reasonDialog.setHeaderText("Укажите причину");
-            reasonDialog.setContentText("Причина:");
-            Optional<String> enteredReason = reasonDialog.showAndWait();
-
-            if (enteredReason.isEmpty()) {
-                return;
-            }
-            reason = enteredReason.get().trim();
-            if (reason.isBlank()) {
-                showError("Не указана причина",
-                        "Для отклонения или возврата заявки необходимо указать причину.");
-                return;
+        for (InstallmentApplication application : applications) {
+            if (application.getStatus() == selectedStatus) {
+                filtered.add(application);
             }
         }
 
-        submitReview(application, decisionStatus, reason);
+        applicationTable.setItems(filtered);
     }
 
-    private void submitReview(
-            InstallmentApplication application,
-            InstallmentApplicationStatus decisionStatus,
-            String reason
-    ) {
-        setBusy(true);
-        statusLabel.setText("Сохранение решения по заявке...");
+    private void updateActionButtons() {
+        InstallmentApplication selected =
+                applicationTable.getSelectionModel()
+                        .getSelectedItem();
 
-        ReviewApplicationData data = new ReviewApplicationData(
-                application.getApplicationId(),
-                decisionStatus,
-                reason
-        );
+        boolean reviewAllowed =
+                canReviewApplications
+                        && selected != null
+                        && (selected.getStatus()
+                        == InstallmentApplicationStatus.CREATED
+                        || selected.getStatus()
+                        == InstallmentApplicationStatus.ON_REVIEW);
+
+        reviewButton.setDisable(!reviewAllowed);
+
+        boolean scheduleAllowed =
+                selected != null
+                        && (selected.getStatus()
+                        == InstallmentApplicationStatus.APPROVED
+                        || selected.getStatus()
+                        == InstallmentApplicationStatus.IN_PROGRESS
+                        || selected.getStatus()
+                        == InstallmentApplicationStatus.COMPLETED);
+
+        scheduleButton.setDisable(!scheduleAllowed);
+    }
+
+    /**
+     * Открывает форму рассмотрения выбранной заявки.
+     */
+    private void reviewSelectedApplication() {
+        InstallmentApplication selected =
+                applicationTable.getSelectionModel()
+                        .getSelectedItem();
+
+        if (selected == null || !canReviewApplications) {
+            return;
+        }
+
+        ReviewApplicationData reviewData =
+                showReviewDialog(selected);
+
+        if (reviewData == null) {
+            return;
+        }
+
+        statusLabel.setText("Отправка решения...");
+        setControlsDisabled(true);
 
         Task<ReviewResult> task = new Task<>() {
             @Override
             protected ReviewResult call() throws Exception {
-                Response reviewResponse = authService.sendAuthenticatedRequest(
-                        RequestType.REVIEW_APPLICATION,
-                        data
-                );
-                ensureSuccess(reviewResponse, "Не удалось сохранить решение.");
+                Response reviewResponse =
+                        authService.sendAuthenticatedRequest(
+                                RequestType.REVIEW_APPLICATION,
+                                reviewData
+                        );
 
-                if (!(reviewResponse.getPayload() instanceof InstallmentApplication updated)) {
+                checkResponse(
+                        reviewResponse,
+                        "Не удалось рассмотреть заявку."
+                );
+
+                Serializable payload = reviewResponse.getPayload();
+
+                if (!(payload instanceof InstallmentApplication reviewed)) {
                     throw new IllegalStateException(
-                            "Сервер вернул некорректную заявку после рассмотрения."
+                            "Сервер вернул некорректный результат рассмотрения."
                     );
                 }
 
                 List<PaymentScheduleItem> schedule = List.of();
-                if (decisionStatus == InstallmentApplicationStatus.APPROVED) {
-                    Response scheduleResponse = authService.sendAuthenticatedRequest(
-                            RequestType.GET_PAYMENT_SCHEDULE,
-                            updated.getApplicationId()
+
+                if (reviewData.decisionStatus()
+                        == InstallmentApplicationStatus.APPROVED) {
+
+                    Response scheduleResponse =
+                            authService.sendAuthenticatedRequest(
+                                    RequestType.GET_PAYMENT_SCHEDULE,
+                                    reviewed.getApplicationId()
+                            );
+
+                    checkResponse(
+                            scheduleResponse,
+                            "Заявка одобрена, но не удалось получить график."
                     );
-                    ensureSuccess(scheduleResponse,
-                            "Заявка одобрена, но не удалось получить график платежей.");
-                    schedule = convertSchedule(scheduleResponse.getPayload());
+
+                    schedule = parseSchedule(
+                            scheduleResponse.getPayload()
+                    );
                 }
 
-                return new ReviewResult(updated, schedule);
+                return new ReviewResult(reviewed, schedule);
             }
         };
 
         task.setOnSucceeded(event -> {
-            setBusy(false);
-            showReviewResult(task.getValue());
+            ReviewResult result = task.getValue();
+
             loadApplications();
+
+            showReviewResult(
+                    result.application(),
+                    result.schedule()
+            );
         });
 
         task.setOnFailed(event -> {
-            setBusy(false);
-            Throwable error = task.getException();
-            statusLabel.setText("Ошибка рассмотрения заявки.");
-            showError("Не удалось рассмотреть заявку",
-                    error == null ? "Неизвестная ошибка." : error.getMessage());
+            setControlsDisabled(false);
+            statusLabel.setText("Не удалось рассмотреть заявку.");
+
+            showError(
+                    "Ошибка рассмотрения",
+                    getErrorMessage(task.getException())
+            );
+
+            updateActionButtons();
         });
 
-        startTask(task, "installment-application-review");
+        startTask(task);
     }
 
-    private List<PaymentScheduleItem> convertSchedule(Serializable payload) {
+    private ReviewApplicationData showReviewDialog(
+            InstallmentApplication application
+    ) {
+        Dialog<ReviewApplicationData> dialog = new Dialog<>();
+
+        dialog.setTitle("Рассмотрение заявки");
+        dialog.setHeaderText(
+                "Заявка №" + application.getApplicationId()
+        );
+
+        ButtonType applyButton =
+                new ButtonType("Применить решение",
+                        javafx.scene.control.ButtonBar.ButtonData.OK_DONE);
+
+        dialog.getDialogPane().getButtonTypes().addAll(
+                applyButton,
+                ButtonType.CANCEL
+        );
+
+        ComboBox<InstallmentApplicationStatus> decisionCombo =
+                new ComboBox<>();
+
+        decisionCombo.getItems().setAll(
+                InstallmentApplicationStatus.APPROVED,
+                InstallmentApplicationStatus.REJECTED,
+                InstallmentApplicationStatus.RETURNED
+        );
+
+        decisionCombo.setConverter(
+                new StringConverter<>() {
+                    @Override
+                    public String toString(
+                            InstallmentApplicationStatus status
+                    ) {
+                        return getStatusLabel(status);
+                    }
+
+                    @Override
+                    public InstallmentApplicationStatus fromString(
+                            String value
+                    ) {
+                        return null;
+                    }
+                }
+        );
+
+        decisionCombo.getSelectionModel().selectFirst();
+
+        TextArea reasonArea = new TextArea();
+        reasonArea.setPromptText(
+                "Укажите основание отказа или возврата..."
+        );
+        reasonArea.setWrapText(true);
+        reasonArea.setPrefRowCount(4);
+
+        Label reasonLabel = new Label("Основание решения:");
+
+        Runnable updateReasonState = () -> {
+            InstallmentApplicationStatus decision =
+                    decisionCombo.getValue();
+
+            boolean reasonRequired =
+                    decision == InstallmentApplicationStatus.REJECTED
+                            || decision == InstallmentApplicationStatus.RETURNED;
+
+            reasonArea.setDisable(!reasonRequired);
+
+            if (!reasonRequired) {
+                reasonArea.clear();
+            }
+
+            dialog.getDialogPane()
+                    .lookupButton(applyButton)
+                    .setDisable(
+                            reasonRequired && reasonArea.getText().isBlank()
+                    );
+        };
+
+        decisionCombo.valueProperty().addListener(
+                (observable, oldValue, newValue) ->
+                        updateReasonState.run()
+        );
+
+        reasonArea.textProperty().addListener(
+                (observable, oldValue, newValue) ->
+                        updateReasonState.run()
+        );
+
+        VBox content = new VBox(
+                10,
+                new Label("Решение:"),
+                decisionCombo,
+                reasonLabel,
+                reasonArea
+        );
+
+        content.setPadding(new Insets(10));
+        dialog.getDialogPane().setContent(content);
+
+        dialog.setResultConverter(button -> {
+            if (button != applyButton) {
+                return null;
+            }
+
+            return new ReviewApplicationData(
+                    application.getApplicationId(),
+                    decisionCombo.getValue(),
+                    reasonArea.getText().trim()
+            );
+        });
+
+        updateReasonState.run();
+
+        return dialog.showAndWait().orElse(null);
+    }
+
+    /**
+     * Показывает результат рассмотрения заявки.
+     */
+    private void showReviewResult(
+            InstallmentApplication application,
+            List<PaymentScheduleItem> schedule
+    ) {
+        StringBuilder message = new StringBuilder();
+
+        message.append("Заявка №")
+                .append(application.getApplicationId())
+                .append("\nРешение: ")
+                .append(getStatusLabel(application.getStatus()));
+
+        if (application.getDecisionReason() != null
+                && !application.getDecisionReason().isBlank()) {
+            message.append("\nОснование: ")
+                    .append(application.getDecisionReason());
+        }
+
+        if (!schedule.isEmpty()) {
+            message.append("\n\nГрафик платежей:\n");
+
+            for (PaymentScheduleItem item : schedule) {
+                message.append("Платёж №")
+                        .append(item.getPaymentNumber())
+                        .append(" — ")
+                        .append(item.getDueDate())
+                        .append(" — ")
+                        .append(formatMoney(item.getPlannedAmount()))
+                        .append('\n');
+            }
+        }
+
+        Alert alert = new Alert(Alert.AlertType.INFORMATION);
+        alert.setTitle("Результат рассмотрения");
+        alert.setHeaderText("Решение сохранено");
+        alert.setContentText(message.toString());
+        alert.showAndWait();
+    }
+
+    /**
+     * Загружает график платежей выбранной заявки.
+     */
+    private void showSelectedSchedule() {
+        InstallmentApplication selected =
+                applicationTable.getSelectionModel()
+                        .getSelectedItem();
+
+        if (selected == null) {
+            return;
+        }
+
+        statusLabel.setText("Загрузка графика платежей...");
+        setControlsDisabled(true);
+
+        Task<List<PaymentScheduleItem>> task = new Task<>() {
+            @Override
+            protected List<PaymentScheduleItem> call()
+                    throws Exception {
+
+                Response response =
+                        authService.sendAuthenticatedRequest(
+                                RequestType.GET_PAYMENT_SCHEDULE,
+                                selected.getApplicationId()
+                        );
+
+                checkResponse(
+                        response,
+                        "Не удалось загрузить график платежей."
+                );
+
+                return parseSchedule(response.getPayload());
+            }
+        };
+
+        task.setOnSucceeded(event -> {
+            setControlsDisabled(false);
+            statusLabel.setText("График платежей загружен.");
+
+            showSchedule(task.getValue());
+            updateActionButtons();
+        });
+
+        task.setOnFailed(event -> {
+            setControlsDisabled(false);
+            statusLabel.setText("Ошибка загрузки графика.");
+
+            showError(
+                    "Ошибка загрузки графика",
+                    getErrorMessage(task.getException())
+            );
+
+            updateActionButtons();
+        });
+
+        startTask(task);
+    }
+
+    private List<PaymentScheduleItem> parseSchedule(
+            Serializable payload
+    ) {
         if (!(payload instanceof List<?> received)) {
             throw new IllegalStateException(
                     "Сервер вернул некорректный график платежей."
@@ -407,134 +728,122 @@ public class ApplicationsDialog extends Dialog<Void> {
         }
 
         List<PaymentScheduleItem> result = new ArrayList<>();
+
         for (Object item : received) {
             if (!(item instanceof PaymentScheduleItem scheduleItem)) {
                 throw new IllegalStateException(
-                        "В графике обнаружена запись неизвестного типа."
+                        "Сервер вернул некорректную запись графика."
                 );
             }
+
             result.add(scheduleItem);
         }
+
         return result;
     }
 
-    private void showReviewResult(ReviewResult result) {
-        InstallmentApplication application = result.application();
+    private void showSchedule(List<PaymentScheduleItem> schedule) {
         StringBuilder message = new StringBuilder();
 
-        message.append("Статус заявки: ")
-                .append(getStatusName(application.getStatus()));
-
-        if (application.getDecisionReason() != null
-                && !application.getDecisionReason().isBlank()) {
-            message.append("\nПричина: ")
-                    .append(application.getDecisionReason());
-        }
-
-        if (!result.schedule().isEmpty()) {
-            message.append("\n\nГрафик платежей:");
-            for (PaymentScheduleItem item : result.schedule()) {
-                message.append("\n№")
+        if (schedule.isEmpty()) {
+            message.append("График платежей пуст.");
+        } else {
+            for (PaymentScheduleItem item : schedule) {
+                message.append("Платёж №")
                         .append(item.getPaymentNumber())
-                        .append(" — ")
+                        .append("\nДата: ")
                         .append(item.getDueDate())
-                        .append(" — ")
+                        .append("\nСумма: ")
                         .append(formatMoney(item.getPlannedAmount()))
-                        .append(" BYN");
+                        .append("\n\n");
             }
         }
 
         Alert alert = new Alert(Alert.AlertType.INFORMATION);
-        alert.setTitle("Результат рассмотрения");
-        alert.setHeaderText("Решение по заявке №"
-                + application.getApplicationId() + " сохранено");
+        alert.setTitle("График платежей");
+        alert.setHeaderText("График погашения рассрочки");
         alert.setContentText(message.toString());
-        alert.getDialogPane().setMinWidth(480);
+        alert.getDialogPane().setPrefWidth(450);
         alert.showAndWait();
     }
 
-    private boolean isReviewable(InstallmentApplication application) {
-        return application.getStatus() == InstallmentApplicationStatus.CREATED
-                || application.getStatus() == InstallmentApplicationStatus.ON_REVIEW;
+    private void checkResponse(
+            Response response,
+            String defaultMessage
+    ) {
+        if (response == null
+                || response.getStatus() != ResponseStatus.SUCCESS) {
+
+            String message = response == null
+                    || response.getMessage() == null
+                    ? defaultMessage
+                    : response.getMessage();
+
+            throw new IllegalStateException(message);
+        }
     }
 
-    private void setBusy(boolean busy) {
-        refreshButton.setDisable(busy);
-        statusFilter.setDisable(busy);
-        applicationTable.setDisable(busy);
-        reviewButton.setDisable(busy || !canReview
-                || applicationTable.getSelectionModel().getSelectedItem() == null
-                || !isReviewable(applicationTable.getSelectionModel().getSelectedItem()));
+    private void setControlsDisabled(boolean disabled) {
+        refreshButton.setDisable(disabled);
+        statusFilter.setDisable(disabled);
+        applicationTable.setDisable(disabled);
+
+        if (disabled) {
+            reviewButton.setDisable(true);
+            scheduleButton.setDisable(true);
+        }
     }
 
-    private void startTask(Task<?> task, String threadName) {
-        Thread thread = new Thread(task, threadName);
+    private void startTask(Task<?> task) {
+        Thread thread = new Thread(task);
         thread.setDaemon(true);
         thread.start();
     }
 
-    private void ensureSuccess(Response response, String fallbackMessage) {
-        if (response == null || response.getStatus() != ResponseStatus.SUCCESS) {
-            throw new IllegalStateException(
-                    response == null || response.getMessage() == null
-                            ? fallbackMessage : response.getMessage()
-            );
+    private String getErrorMessage(Throwable error) {
+        if (error == null || error.getMessage() == null) {
+            return "Неизвестная ошибка.";
         }
-    }
 
-    private String getStatusName(InstallmentApplicationStatus status) {
-        if (status == null) {
-            return "Неизвестен";
-        }
-        return switch (status) {
-            case CREATED -> "Создана";
-            case ON_REVIEW -> "На рассмотрении";
-            case APPROVED -> "Одобрена";
-            case REJECTED -> "Отклонена";
-            case RETURNED -> "Возвращена";
-            case IN_PROGRESS -> "В процессе";
-            case COMPLETED -> "Завершена";
-        };
-    }
-
-    private InstallmentApplicationStatus getStatusByName(String name) {
-        if (name == null || name.equals("Все статусы")) {
-            return null;
-        }
-        for (InstallmentApplicationStatus status :
-                InstallmentApplicationStatus.values()) {
-            if (getStatusName(status).equals(name)) {
-                return status;
-            }
-        }
-        return null;
-    }
-
-    private String formatMoney(BigDecimal amount) {
-        return amount == null ? "" : amount.toPlainString();
-    }
-
-    private ReadOnlyStringWrapper textValue(Object value) {
-        return new ReadOnlyStringWrapper(value == null ? "" : value.toString());
+        return error.getMessage();
     }
 
     private void showError(String title, String message) {
         Alert alert = new Alert(Alert.AlertType.ERROR);
         alert.setTitle(title);
         alert.setHeaderText(title);
-        alert.setContentText(message == null || message.isBlank()
-                ? "Неизвестная ошибка." : message);
+        alert.setContentText(message);
         alert.showAndWait();
     }
 
-    private record DecisionOption(
-            String title,
+    private String formatDate(LocalDateTime date) {
+        return date == null ? "" : DATE_FORMAT.format(date);
+    }
+
+    private String formatMoney(BigDecimal amount) {
+        return amount == null ? "" : amount.toPlainString();
+    }
+
+    private String valueOf(Object value) {
+        return value == null ? "" : value.toString();
+    }
+
+    private String getStatusLabel(
             InstallmentApplicationStatus status
     ) {
-        @Override
-        public String toString() {
-            return title;
+        if (status == null) {
+            return "";
         }
+
+        return switch (status) {
+            case CREATED -> "Создана";
+            case ON_REVIEW -> "На рассмотрении";
+            case APPROVED -> "Одобрена";
+            case REJECTED -> "Отклонена";
+            case RETURNED -> "Возвращена на уточнение";
+            case IN_PROGRESS -> "Выполняется";
+            case COMPLETED -> "Завершена";
+        };
     }
 
     private record ReviewResult(

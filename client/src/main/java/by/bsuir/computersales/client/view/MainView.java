@@ -51,12 +51,14 @@ public class MainView extends BorderPane {
     private final Button customersButton;
     private final Button productManagementButton;
     private final Button applicationsButton;
+    private final Button paymentsButton;
 
+    private final boolean canViewPayments;
+    private final boolean canViewApplications;
     private final boolean canManageProducts;
     private final boolean canCreateSales;
     private final boolean canViewAuditLog;
     private final boolean canManageCustomers;
-    private final boolean canViewApplications;
     private final TextField searchField;
     private final Button refreshButton;
     private final Button logoutButton;
@@ -86,11 +88,12 @@ public class MainView extends BorderPane {
         canManageCustomers = user.getRole() != null
                 && (user.getRole().getRoleType() == RoleType.ADMIN
                 || user.getRole().getRoleType() == RoleType.SALES_MANAGER);
-
+        canViewApplications = user.getRole() != null
+                && (user.getRole().getRoleType() == RoleType.SALES_MANAGER
+                || user.getRole().getRoleType() == RoleType.INSTALLMENT_SPECIALIST);
         canManageProducts = user.getRole() != null
                 && user.getRole().getRoleType() == RoleType.ADMIN;
-
-        canViewApplications = user.getRole() != null
+        canViewPayments = user.getRole() != null
                 && (user.getRole().getRoleType() == RoleType.SALES_MANAGER
                 || user.getRole().getRoleType() == RoleType.INSTALLMENT_SPECIALIST);
 
@@ -98,11 +101,11 @@ public class MainView extends BorderPane {
         auditLogButton = new Button("Журнал аудита");
         customersButton = new Button("Покупатели");
         productManagementButton = new Button("Управление товарами");
-        applicationsButton = new Button("Заявки на рассрочку");
         reportButton = new Button("Отчёты");
         products = FXCollections.observableArrayList();
         filteredProducts = new FilteredList<>(products, product -> true);
-
+        applicationsButton = new Button("Заявки на рассрочку");
+        paymentsButton = new Button("Платежи");
         productTable = new TableView<>();
         searchField = new TextField();
         refreshButton = new Button("Обновить");
@@ -162,7 +165,12 @@ public class MainView extends BorderPane {
         searchField.textProperty().addListener(
                 (observable, oldValue, newValue) -> filterProducts(newValue)
         );
-
+        paymentsButton.setOnAction(
+                event -> openPaymentsDialog()
+        );
+        applicationsButton.setOnAction(
+                event -> openApplicationsDialog()
+        );
         refreshButton.setOnAction(event -> loadProducts());
         createSaleButton.setOnAction(event -> openSaleDialog());
         auditLogButton.setOnAction(event -> openAuditLogDialog());
@@ -171,16 +179,22 @@ public class MainView extends BorderPane {
                 event -> openProductManagementDialog()
         );
         reportButton.setOnAction(event -> openReportDialog());
-        applicationsButton.setOnAction(event -> openApplicationsDialog());
 
         if (!canCreateSales) {
             createSaleButton.setVisible(false);
             createSaleButton.setManaged(false);
         }
-
+        if (!canViewApplications) {
+            applicationsButton.setVisible(false);
+            applicationsButton.setManaged(false);
+        }
         if (!canViewAuditLog) {
             auditLogButton.setVisible(false);
             auditLogButton.setManaged(false);
+        }
+        if (!canViewPayments) {
+            paymentsButton.setVisible(false);
+            paymentsButton.setManaged(false);
         }
         if (!canManageCustomers) {
             customersButton.setVisible(false);
@@ -191,11 +205,6 @@ public class MainView extends BorderPane {
             productManagementButton.setManaged(false);
         }
 
-        if (!canViewApplications) {
-            applicationsButton.setVisible(false);
-            applicationsButton.setManaged(false);
-        }
-
         HBox toolbar = new HBox(
                 10,
                 searchField,
@@ -203,8 +212,9 @@ public class MainView extends BorderPane {
                 productManagementButton,
                 createSaleButton,
                 customersButton,
-                auditLogButton,
                 applicationsButton,
+                paymentsButton,
+                auditLogButton,
                 reportButton
         );
 
@@ -415,15 +425,25 @@ public class MainView extends BorderPane {
 
         dialog.showAndWait();
     }
+
     /**
-     * Открывает окно заявок на рассрочку.
+     * Открывает окно просмотра заявок на рассрочку.
      */
     private void openApplicationsDialog() {
+        if (!canViewApplications) {
+            return;
+        }
+
         User currentUser = authService.getCurrentUser();
 
-        if (!canViewApplications || currentUser == null
+        if (currentUser == null
                 || currentUser.getRole() == null
                 || currentUser.getRole().getRoleType() == null) {
+            Alert alert = new Alert(Alert.AlertType.ERROR);
+            alert.setTitle("Ошибка доступа");
+            alert.setHeaderText("Не удалось определить роль пользователя");
+            alert.setContentText("Повторно войдите в систему.");
+            alert.showAndWait();
             return;
         }
 
@@ -438,7 +458,38 @@ public class MainView extends BorderPane {
 
         dialog.showAndWait();
     }
+    /**
+     * Открывает окно просмотра и регистрации платежей.
+     */
+    private void openPaymentsDialog() {
+        if (!canViewPayments) {
+            return;
+        }
 
+        User currentUser = authService.getCurrentUser();
+
+        if (currentUser == null
+                || currentUser.getRole() == null
+                || currentUser.getRole().getRoleType() == null) {
+            Alert alert = new Alert(Alert.AlertType.ERROR);
+            alert.setTitle("Ошибка доступа");
+            alert.setHeaderText("Не удалось определить роль пользователя");
+            alert.setContentText("Повторно войдите в систему.");
+            alert.showAndWait();
+            return;
+        }
+
+        PaymentsDialog dialog = new PaymentsDialog(
+                authService,
+                currentUser.getRole().getRoleType()
+        );
+
+        if (getScene() != null) {
+            dialog.initOwner(getScene().getWindow());
+        }
+
+        dialog.showAndWait();
+    }
     /**
      * Открывает окно формирования системных отчётов.
      */

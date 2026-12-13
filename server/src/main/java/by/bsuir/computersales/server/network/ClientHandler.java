@@ -497,6 +497,7 @@ public class ClientHandler implements Runnable {
                     || serialClass == ReportType.class
 
                     || serialClass == Long.class
+                    || serialClass == Integer.class
                     || serialClass == Number.class
                     || serialClass == BigDecimal.class
                     || serialClass == BigInteger.class
