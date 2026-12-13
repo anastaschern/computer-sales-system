@@ -260,6 +260,32 @@ class ReportServiceTest {
         assertEquals(1L, approvedRow.getQuantity());
         assertEquals(1L, rejectedRow.getQuantity());
         assertEquals(0L, completedRow.getQuantity());
+        assertEquals(
+                "Создана",
+                rows.stream()
+                        .filter(row -> "CREATED".equals(row.getName()))
+                        .findFirst()
+                        .orElseThrow()
+                        .getDetails()
+        );
+
+        assertEquals(
+                "На рассмотрении",
+                rows.stream()
+                        .filter(row -> "ON_REVIEW".equals(row.getName()))
+                        .findFirst()
+                        .orElseThrow()
+                        .getDetails()
+        );
+
+        assertEquals(
+                "Одобрена",
+                rows.stream()
+                        .filter(row -> "APPROVED".equals(row.getName()))
+                        .findFirst()
+                        .orElseThrow()
+                        .getDetails()
+        );
     }
 
     @Test

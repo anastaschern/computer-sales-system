@@ -168,7 +168,19 @@ public class ReportService {
         return rows;
     }
 
-
+    private String getStatusDescription(
+            InstallmentApplicationStatus status
+    ) {
+        return switch (status) {
+            case CREATED -> "Создана";
+            case ON_REVIEW -> "На рассмотрении";
+            case APPROVED -> "Одобрена";
+            case REJECTED -> "Отклонена";
+            case RETURNED -> "Возвращена на доработку";
+            case IN_PROGRESS -> "В процессе погашения";
+            case COMPLETED -> "Завершена";
+        };
+    }
     private List<ReportRow> generateInstallmentStatusReport(
             RoleType roleType
     ) {
@@ -203,7 +215,7 @@ public class ReportService {
                 : InstallmentApplicationStatus.values()) {
             rows.add(new ReportRow(
                     status.name(),
-                    "Статус заявки на рассрочку",
+                    getStatusDescription(status),
                     counts.get(status),
                     BigDecimal.ZERO
             ));
