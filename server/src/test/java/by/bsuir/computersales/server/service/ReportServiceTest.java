@@ -198,12 +198,16 @@ class ReportServiceTest {
             assertEquals("ThinkPad T14", rows.get(0).getName());
             assertEquals(5L, rows.get(0).getQuantity());
             assertEquals(
-                    new BigDecimal("2500.00"),
+                    new BigDecimal("12500.00"),
                     rows.get(0).getAmount()
             );
 
+
             assertTrue(rows.get(1).getDetails().contains("активен: нет"));
-            assertEquals(0L, rows.get(1).getQuantity());
+            assertEquals(
+                    new BigDecimal("0.00"),
+                    rows.get(1).getAmount()
+            );
         }
     }
 

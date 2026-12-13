@@ -142,6 +142,7 @@ public class ReportService {
         return rows;
     }
 
+
     private List<ReportRow> generateProductStockReport() {
         List<Product> products = productService.findAll();
         List<ReportRow> rows = new ArrayList<>();
@@ -152,16 +153,21 @@ public class ReportService {
                     + "; активен: "
                     + (product.isActive() ? "да" : "нет");
 
+            BigDecimal stockValue = product.getPrice().multiply(
+                    BigDecimal.valueOf(product.getStockQuantity())
+            );
+
             rows.add(new ReportRow(
                     product.getProductName(),
                     details,
                     product.getStockQuantity(),
-                    product.getPrice()
+                    stockValue
             ));
         }
 
         return rows;
     }
+
 
     private List<ReportRow> generateInstallmentStatusReport(
             RoleType roleType
