@@ -45,10 +45,24 @@ class ProductDaoImplTest {
     }
 
     @Test
-    void findAllShouldReturnAllProducts() {
+    void findAllShouldReturnAllSeededProducts() {
         List<Product> products = productDao.findAll();
 
-        assertEquals(9, products.size());
+        assertNotNull(products);
+        assertTrue(products.size() >= 9);
+
+        List<Long> expectedProductIds = List.of(
+                1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L
+        );
+
+        List<Long> actualProductIds = products.stream()
+                .map(Product::getProductId)
+                .toList();
+
+        assertTrue(
+                actualProductIds.containsAll(expectedProductIds),
+                "Все девять товаров из тестовых фикстур должны присутствовать"
+        );
     }
 
     @Test
