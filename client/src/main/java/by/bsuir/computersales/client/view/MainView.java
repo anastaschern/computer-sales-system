@@ -9,6 +9,7 @@ import by.bsuir.computersales.common.protocol.RequestType;
 import by.bsuir.computersales.common.protocol.Response;
 import by.bsuir.computersales.common.protocol.ResponseStatus;
 import by.bsuir.computersales.client.view.CustomerDialog;
+import by.bsuir.computersales.common.model.RoleType;
 
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
@@ -52,7 +53,9 @@ public class MainView extends BorderPane {
     private final Button productManagementButton;
     private final Button applicationsButton;
     private final Button paymentsButton;
+    private final Button usersButton;
 
+    private final boolean canManageUsers;
     private final boolean canViewPayments;
     private final boolean canViewApplications;
     private final boolean canManageProducts;
@@ -93,6 +96,8 @@ public class MainView extends BorderPane {
                 || user.getRole().getRoleType() == RoleType.INSTALLMENT_SPECIALIST);
         canManageProducts = user.getRole() != null
                 && user.getRole().getRoleType() == RoleType.ADMIN;
+        canManageUsers = user.getRole() != null
+                && user.getRole().getRoleType() == RoleType.ADMIN;
         canViewPayments = user.getRole() != null
                 && (user.getRole().getRoleType() == RoleType.SALES_MANAGER
                 || user.getRole().getRoleType() == RoleType.INSTALLMENT_SPECIALIST);
@@ -111,7 +116,7 @@ public class MainView extends BorderPane {
         refreshButton = new Button("Обновить");
         logoutButton = new Button("Выйти из системы");
         statusLabel = new Label("Загрузка каталога...");
-
+        usersButton = new Button("Пользователи");
         createHeader(user);
         createCatalog();
         createFooter();
@@ -179,6 +184,7 @@ public class MainView extends BorderPane {
                 event -> openProductManagementDialog()
         );
         reportButton.setOnAction(event -> openReportDialog());
+        usersButton.setOnAction(event -> openUsersDialog());
 
         if (!canCreateSales) {
             createSaleButton.setVisible(false);
@@ -204,6 +210,10 @@ public class MainView extends BorderPane {
             productManagementButton.setVisible(false);
             productManagementButton.setManaged(false);
         }
+        if (!canManageUsers) {
+            usersButton.setVisible(false);
+            usersButton.setManaged(false);
+        }
 
         HBox toolbar = new HBox(
                 10,
@@ -215,6 +225,7 @@ public class MainView extends BorderPane {
                 applicationsButton,
                 paymentsButton,
                 auditLogButton,
+                usersButton,
                 reportButton
         );
 
@@ -451,6 +462,35 @@ public class MainView extends BorderPane {
                 authService,
                 currentUser.getRole().getRoleType()
         );
+
+        if (getScene() != null) {
+            dialog.initOwner(getScene().getWindow());
+        }
+
+        dialog.showAndWait();
+    }
+    /**
+     * Открывает окно управления пользователями.
+     */
+    private void openUsersDialog() {
+        if (!canManageUsers) {
+            return;
+        }
+
+        User currentUser = authService.getCurrentUser();
+
+        if (currentUser == null
+                || currentUser.getRole() == null
+                || currentUser.getRole().getRoleType() != RoleType.ADMIN) {
+            Alert alert = new Alert(Alert.AlertType.ERROR);
+            alert.setTitle("Ошибка доступа");
+            alert.setHeaderText("Управление пользователями недоступно");
+            alert.setContentText("Повторно войдите в систему.");
+            alert.showAndWait();
+            return;
+        }
+
+        UsersDialog dialog = new UsersDialog(authService);
 
         if (getScene() != null) {
             dialog.initOwner(getScene().getWindow());

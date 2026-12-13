@@ -2165,7 +2165,13 @@ public class ClientHandler implements Runnable {
                     "Передан некорректный идентификатор пользователя."
             );
         }
-
+        if (userId.equals(authenticatedUserId)) {
+            return Response.error(
+                    request.getRequestId(),
+                    ErrorCode.BUSINESS_RULE,
+                    "Нельзя заблокировать собственную учётную запись."
+            );
+        }
         User user = userService.blockUser(userId);
 
         publishAuditEvent(

@@ -16,6 +16,8 @@ import by.bsuir.computersales.server.security.PasswordHasher;
 import by.bsuir.computersales.server.security.SessionManager;
 import by.bsuir.computersales.server.service.AuthService;
 import org.junit.jupiter.api.Test;
+import by.bsuir.computersales.server.dao.RoleDao;
+import by.bsuir.computersales.server.service.UserService;
 
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
@@ -260,7 +262,29 @@ class ClientHandlerAccessTest {
                 return super.login(login, password);
             }
         };
+        RoleDao roleDao = new RoleDao() {
+            @Override
+            public List<Role> findAll() {
+                return List.of();
+            }
 
+            @Override
+            public Optional<Role> findById(Long roleId) {
+                return Optional.empty();
+            }
+
+            @Override
+            public Optional<Role> findByType(RoleType roleType) {
+                return Optional.empty();
+            }
+        };
+
+        UserService userService = new UserService(
+                userDao,
+                roleDao,
+                passwordHasher,
+                authService
+        );
         ServerSocket listener = new ServerSocket(0);
 
         Socket clientSocket = new Socket(
@@ -277,8 +301,15 @@ class ClientHandlerAccessTest {
                 serverSocket,
                 authService,
                 null,
+                null,
                 userDao,
                 null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                userService,
                 null,
                 null
         );
@@ -396,7 +427,24 @@ class ClientHandlerAccessTest {
     }
 
 
+    @Test
+    void shouldPreventAdminFromBlockingOwnAccount() throws Exception {
+        try (TestConnection connection = openConnection()) {
+            String token = connection.login("admin");
 
+            Response response = connection.send(
+                    new Request(
+                            RequestType.BLOCK_USER,
+                            token,
+                            1L
+                    )
+            );
+
+            assertEquals(ResponseStatus.ERROR, response.getStatus());
+            assertEquals(ErrorCode.BUSINESS_RULE, response.getErrorCode());
+            assertNull(response.getPayload());
+        }
+    }
     @Test
     void shouldReturnInternalAndKeepConnectionOpenAfterUnexpectedException()
             throws Exception {
