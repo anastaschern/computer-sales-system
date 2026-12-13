@@ -59,6 +59,7 @@ import by.bsuir.computersales.server.service.ReportService;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.List;
@@ -501,6 +502,7 @@ public class ClientHandler implements Runnable {
                     || serialClass == BigInteger.class
                     || serialClass == byte[].class
                     || serialClass == java.io.Serializable[].class
+                    || serialClass == java.time.LocalDate.class
                     || serialClass == java.time.LocalDateTime.class
                     || serialClass.getName().equals("java.time.Ser")
                     || serialClass.getName().equals("java.util.CollSer")
