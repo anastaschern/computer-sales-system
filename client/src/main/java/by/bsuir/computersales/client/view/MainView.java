@@ -8,6 +8,8 @@ import by.bsuir.computersales.common.model.User;
 import by.bsuir.computersales.common.protocol.RequestType;
 import by.bsuir.computersales.common.protocol.Response;
 import by.bsuir.computersales.common.protocol.ResponseStatus;
+import by.bsuir.computersales.client.view.CustomerDialog;
+
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.collections.transformation.FilteredList;
@@ -46,8 +48,11 @@ public class MainView extends BorderPane {
     private final FilteredList<Product> filteredProducts;
     private final Button createSaleButton;
     private final Button auditLogButton;
+    private final Button customersButton;
+
     private final boolean canCreateSales;
     private final boolean canViewAuditLog;
+    private final boolean canManageCustomers;
     private final TextField searchField;
     private final Button refreshButton;
     private final Button logoutButton;
@@ -74,8 +79,13 @@ public class MainView extends BorderPane {
         canViewAuditLog = user.getRole() != null
                 && user.getRole().getRoleType() == RoleType.ADMIN;
 
+        canManageCustomers = user.getRole() != null
+                && (user.getRole().getRoleType() == RoleType.ADMIN
+                || user.getRole().getRoleType() == RoleType.SALES_MANAGER);
+
         createSaleButton = new Button("Оформить продажу");
         auditLogButton = new Button("Журнал аудита");
+        customersButton = new Button("Покупатели");
         reportButton = new Button("Отчёты");
         products = FXCollections.observableArrayList();
         filteredProducts = new FilteredList<>(products, product -> true);
@@ -143,6 +153,7 @@ public class MainView extends BorderPane {
         refreshButton.setOnAction(event -> loadProducts());
         createSaleButton.setOnAction(event -> openSaleDialog());
         auditLogButton.setOnAction(event -> openAuditLogDialog());
+        customersButton.setOnAction(event -> openCustomerDialog());
         reportButton.setOnAction(event -> openReportDialog());
 
         if (!canCreateSales) {
@@ -154,12 +165,17 @@ public class MainView extends BorderPane {
             auditLogButton.setVisible(false);
             auditLogButton.setManaged(false);
         }
+        if (!canManageCustomers) {
+            customersButton.setVisible(false);
+            customersButton.setManaged(false);
+        }
 
         HBox toolbar = new HBox(
                 10,
                 searchField,
                 refreshButton,
                 createSaleButton,
+                customersButton,
                 auditLogButton,
                 reportButton
         );
@@ -321,6 +337,24 @@ public class MainView extends BorderPane {
         return value != null
                 && value.toLowerCase(Locale.ROOT).contains(query);
     }
+
+    /**
+     * Открывает окно управления покупателями.
+     */
+    private void openCustomerDialog() {
+        if (!canManageCustomers) {
+            return;
+        }
+
+        CustomerDialog dialog = new CustomerDialog(authService);
+
+        if (getScene() != null) {
+            dialog.initOwner(getScene().getWindow());
+        }
+
+        dialog.showAndWait();
+    }
+
     /**
      * Открывает окно просмотра журнала аудита.
      */
