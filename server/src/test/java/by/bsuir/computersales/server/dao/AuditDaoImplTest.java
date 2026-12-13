@@ -1,8 +1,9 @@
-
 package by.bsuir.computersales.server.dao;
 
 import by.bsuir.computersales.common.model.AuditEvent;
+import by.bsuir.computersales.common.model.User;
 import by.bsuir.computersales.server.database.DatabaseManager;
+import by.bsuir.computersales.server.exception.ValidationException;
 import by.bsuir.computersales.server.testutil.DatabaseTestSupport;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -19,6 +20,7 @@ class AuditDaoImplTest {
     private static DatabaseManager databaseManager;
 
     private AuditDao auditDao;
+    private UserDao userDao;
 
     @BeforeAll
     static void setUpDatabase() {
@@ -36,6 +38,7 @@ class AuditDaoImplTest {
     @BeforeEach
     void setUp() {
         auditDao = new AuditDaoImpl(databaseManager);
+        userDao = new UserDaoImpl(databaseManager);
     }
 
     @Test
@@ -51,10 +54,7 @@ class AuditDaoImplTest {
         assertNotNull(logId);
         assertTrue(logId > 0);
 
-        AuditEvent saved = auditDao.findAll().stream()
-                .filter(item -> logId.equals(item.getLogId()))
-                .findFirst()
-                .orElseThrow();
+        AuditEvent saved = findEventById(logId);
 
         assertEquals(event.getUserId(), saved.getUserId());
         assertEquals(event.getAction(), saved.getAction());
@@ -65,7 +65,8 @@ class AuditDaoImplTest {
 
     @Test
     void findAllShouldReturnEventsOrderedByTimeDescending() {
-        LocalDateTime eventTime = LocalDateTime.now();
+        LocalDateTime eventTime = LocalDateTime.now()
+                .withNano(0);
 
         AuditEvent first = new AuditEvent(
                 null,
@@ -92,20 +93,8 @@ class AuditDaoImplTest {
 
         List<AuditEvent> events = auditDao.findAll();
 
-        int firstIndex = -1;
-        int secondIndex = -1;
-
-        for (int i = 0; i < events.size(); i++) {
-            Long currentId = events.get(i).getLogId();
-
-            if (firstId.equals(currentId)) {
-                firstIndex = i;
-            }
-
-            if (secondId.equals(currentId)) {
-                secondIndex = i;
-            }
-        }
+        int firstIndex = findEventIndex(events, firstId);
+        int secondIndex = findEventIndex(events, secondId);
 
         assertTrue(firstIndex >= 0);
         assertTrue(secondIndex >= 0);
@@ -129,9 +118,16 @@ class AuditDaoImplTest {
 
     @Test
     void findByUserIdShouldReturnOnlySpecifiedUserEvents() {
-        Long userId = 1L;
+        User user = userDao.findAll().stream()
+                .findFirst()
+                .orElseThrow(() -> new AssertionError(
+                        "В тестовой базе данных отсутствуют пользователи"
+                ));
+
+        Long userId = user.getUserId();
 
         Long logId = auditDao.create(createEvent(
+                userId,
                 "TEST_BY_USER",
                 "TEST_ENTITY",
                 1003L
@@ -166,10 +162,7 @@ class AuditDaoImplTest {
 
         assertNotNull(logId);
 
-        AuditEvent saved = auditDao.findAll().stream()
-                .filter(item -> logId.equals(item.getLogId()))
-                .findFirst()
-                .orElseThrow();
+        AuditEvent saved = findEventById(logId);
 
         assertNull(saved.getUserId());
         assertNull(saved.getEntityId());
@@ -178,7 +171,7 @@ class AuditDaoImplTest {
     @Test
     void createShouldRejectNullEvent() {
         assertThrows(
-                RuntimeException.class,
+                ValidationException.class,
                 () -> auditDao.create(null)
         );
     }
@@ -196,7 +189,7 @@ class AuditDaoImplTest {
         );
 
         assertThrows(
-                RuntimeException.class,
+                ValidationException.class,
                 () -> auditDao.create(event)
         );
     }
@@ -230,14 +223,50 @@ class AuditDaoImplTest {
             String entityType,
             Long entityId
     ) {
+        return createEvent(
+                1L,
+                action,
+                entityType,
+                entityId
+        );
+    }
+
+    private AuditEvent createEvent(
+            Long userId,
+            String action,
+            String entityType,
+            Long entityId
+    ) {
         return new AuditEvent(
                 null,
-                1L,
+                userId,
                 LocalDateTime.now(),
                 action,
                 entityType,
                 entityId,
                 "Интеграционный тест аудита"
         );
+    }
+
+    private AuditEvent findEventById(Long logId) {
+        return auditDao.findAll().stream()
+                .filter(event -> logId.equals(event.getLogId()))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError(
+                        "Событие аудита не найдено: " + logId
+                ));
+     }
+
+    private int findEventIndex(
+            List<AuditEvent> events,
+            Long logId
+    ) {
+        for (int i = 0; i < events.size(); i++) {
+            if (logId.equals(events.get(i).getLogId())) {
+                return i;
+            }
+        }
+
+        return -1;
     }
 }

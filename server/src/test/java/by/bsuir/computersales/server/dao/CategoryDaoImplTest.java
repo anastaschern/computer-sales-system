@@ -1,9 +1,7 @@
-
 package by.bsuir.computersales.server.dao;
 
 import by.bsuir.computersales.common.model.Category;
 import by.bsuir.computersales.common.model.ProductType;
-import by.bsuir.computersales.server.config.ServerConfig;
 import by.bsuir.computersales.server.database.DatabaseManager;
 import by.bsuir.computersales.server.testutil.DatabaseTestSupport;
 import org.junit.jupiter.api.AfterAll;
@@ -11,7 +9,10 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.List;
 import java.util.Optional;
 
@@ -45,7 +46,7 @@ class CategoryDaoImplTest {
     void findAllShouldReturnAllCategories() {
         List<Category> categories = categoryDao.findAll();
 
-        assertEquals(4, categories.size());
+        assertEquals(countCategories(), categories.size());
     }
 
     @Test
@@ -82,6 +83,8 @@ class CategoryDaoImplTest {
     @Test
     void findByIdShouldReturnCategoryWhenCategoryExists() {
         List<Category> categories = categoryDao.findAll();
+
+        assertFalse(categories.isEmpty());
 
         Long categoryId = categories.get(0).getCategoryId();
 
@@ -126,6 +129,8 @@ class CategoryDaoImplTest {
     void findByIdShouldReturnAllCategoryFields() {
         List<Category> categories = categoryDao.findAll();
 
+        assertFalse(categories.isEmpty());
+
         Category expected = categories.get(0);
 
         Optional<Category> result =
@@ -139,6 +144,29 @@ class CategoryDaoImplTest {
         assertEquals(expected.getDescription(), actual.getDescription());
         assertEquals(expected.getProductType(), actual.getProductType());
     }
-}
 
+    private long countCategories() {
+        String sql = "SELECT COUNT(*) FROM categories";
+
+        try (Connection connection = databaseManager.getConnection();
+             PreparedStatement statement =
+                     connection.prepareStatement(sql);
+             ResultSet resultSet = statement.executeQuery()) {
+
+            if (resultSet.next()) {
+                return resultSet.getLong(1);
+            }
+
+            throw new AssertionError(
+                    "Не удалось получить количество категорий"
+            );
+
+        } catch (SQLException exception) {
+            throw new AssertionError(
+                    "Ошибка подсчёта категорий",
+                    exception
+            );
+        }
+    }
+}
 

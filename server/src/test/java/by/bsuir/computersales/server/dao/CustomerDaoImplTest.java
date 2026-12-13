@@ -1,8 +1,6 @@
-
 package by.bsuir.computersales.server.dao;
 
 import by.bsuir.computersales.common.model.Customer;
-import by.bsuir.computersales.server.config.ServerConfig;
 import by.bsuir.computersales.server.database.DatabaseManager;
 import by.bsuir.computersales.server.testutil.DatabaseTestSupport;
 import org.junit.jupiter.api.AfterAll;
@@ -10,7 +8,10 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.List;
 import java.util.Optional;
 
@@ -44,7 +45,7 @@ class CustomerDaoImplTest {
     void findAllShouldReturnAllCustomers() {
         List<Customer> customers = customerDao.findAll();
 
-        assertEquals(4, customers.size());
+        assertEquals(countCustomers(), customers.size());
     }
 
     @Test
@@ -63,6 +64,8 @@ class CustomerDaoImplTest {
     @Test
     void findByIdShouldReturnCustomerWhenCustomerExists() {
         List<Customer> customers = customerDao.findAll();
+
+        assertFalse(customers.isEmpty());
 
         Long customerId = customers.get(0).getCustomerId();
 
@@ -107,6 +110,8 @@ class CustomerDaoImplTest {
     void findByIdShouldReturnCustomerWithOptionalFields() {
         List<Customer> customers = customerDao.findAll();
 
+        assertFalse(customers.isEmpty());
+
         Customer customer = customers.get(0);
 
         Optional<Customer> result =
@@ -121,5 +126,28 @@ class CustomerDaoImplTest {
                 result.get().getDocumentReference()
         );
     }
-}
 
+    private long countCustomers() {
+        String sql = "SELECT COUNT(*) FROM customers";
+
+        try (Connection connection = databaseManager.getConnection();
+             PreparedStatement statement =
+                     connection.prepareStatement(sql);
+             ResultSet resultSet = statement.executeQuery()) {
+
+            if (resultSet.next()) {
+                return resultSet.getLong(1);
+            }
+
+            throw new AssertionError(
+                    "Не удалось получить количество покупателей"
+            );
+
+        } catch (SQLException exception) {
+            throw new AssertionError(
+                    "Ошибка подсчёта покупателей",
+                    exception
+            );
+        }
+    }
+}

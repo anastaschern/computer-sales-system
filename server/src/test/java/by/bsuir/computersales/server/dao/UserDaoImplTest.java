@@ -1,9 +1,7 @@
-
 package by.bsuir.computersales.server.dao;
 
 import by.bsuir.computersales.common.model.RoleType;
 import by.bsuir.computersales.common.model.User;
-import by.bsuir.computersales.server.config.ServerConfig;
 import by.bsuir.computersales.server.database.DatabaseManager;
 import by.bsuir.computersales.server.testutil.DatabaseTestSupport;
 import org.junit.jupiter.api.AfterAll;
@@ -11,7 +9,10 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.List;
 import java.util.Optional;
 
@@ -45,7 +46,7 @@ class UserDaoImplTest {
     void findAllShouldReturnAllUsers() {
         List<User> users = userDao.findAll();
 
-        assertEquals(3, users.size());
+        assertEquals(countUsers(), users.size());
 
         assertTrue(users.stream().anyMatch(user ->
                 user.getRole().getRoleType() == RoleType.ADMIN));
@@ -54,12 +55,15 @@ class UserDaoImplTest {
                 user.getRole().getRoleType() == RoleType.SALES_MANAGER));
 
         assertTrue(users.stream().anyMatch(user ->
-                user.getRole().getRoleType() == RoleType.INSTALLMENT_SPECIALIST));
+                user.getRole().getRoleType()
+                        == RoleType.INSTALLMENT_SPECIALIST));
     }
 
     @Test
     void findByIdShouldReturnUserWhenUserExists() {
         List<User> users = userDao.findAll();
+
+        assertFalse(users.isEmpty());
 
         Long userId = users.get(0).getUserId();
 
@@ -80,6 +84,8 @@ class UserDaoImplTest {
     void findByLoginShouldReturnUserWhenUserExists() {
         List<User> users = userDao.findAll();
 
+        assertFalse(users.isEmpty());
+
         String login = users.get(0).getLogin();
 
         Optional<User> result = userDao.findByLogin(login);
@@ -90,7 +96,8 @@ class UserDaoImplTest {
 
     @Test
     void findByLoginShouldReturnEmptyWhenUserDoesNotExist() {
-        Optional<User> result = userDao.findByLogin("unknown_user_999");
+        Optional<User> result =
+                userDao.findByLogin("unknown_user_999");
 
         assertTrue(result.isEmpty());
     }
@@ -143,6 +150,9 @@ class UserDaoImplTest {
     @Test
     void findCredentialsByLoginShouldReturnCredentialsWhenUserExists() {
         List<User> users = userDao.findAll();
+
+        assertFalse(users.isEmpty());
+
         String login = users.get(0).getLogin();
 
         Optional<UserCredentials> result =
@@ -180,5 +190,28 @@ class UserDaoImplTest {
                 () -> userDao.findCredentialsByLogin("   ")
         );
     }
-}
 
+    private long countUsers() {
+        String sql = "SELECT COUNT(*) FROM users";
+
+        try (Connection connection = databaseManager.getConnection();
+             PreparedStatement statement =
+                     connection.prepareStatement(sql);
+             ResultSet resultSet = statement.executeQuery()) {
+
+            if (resultSet.next()) {
+                return resultSet.getLong(1);
+            }
+
+            throw new AssertionError(
+                    "Не удалось получить количество пользователей"
+            );
+
+        } catch (SQLException exception) {
+            throw new AssertionError(
+                    "Ошибка подсчёта пользователей",
+                    exception
+            );
+        }
+    }
+}
