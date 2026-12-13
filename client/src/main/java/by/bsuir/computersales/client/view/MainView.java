@@ -50,11 +50,13 @@ public class MainView extends BorderPane {
     private final Button auditLogButton;
     private final Button customersButton;
     private final Button productManagementButton;
+    private final Button applicationsButton;
 
     private final boolean canManageProducts;
     private final boolean canCreateSales;
     private final boolean canViewAuditLog;
     private final boolean canManageCustomers;
+    private final boolean canViewApplications;
     private final TextField searchField;
     private final Button refreshButton;
     private final Button logoutButton;
@@ -88,10 +90,15 @@ public class MainView extends BorderPane {
         canManageProducts = user.getRole() != null
                 && user.getRole().getRoleType() == RoleType.ADMIN;
 
+        canViewApplications = user.getRole() != null
+                && (user.getRole().getRoleType() == RoleType.SALES_MANAGER
+                || user.getRole().getRoleType() == RoleType.INSTALLMENT_SPECIALIST);
+
         createSaleButton = new Button("Оформить продажу");
         auditLogButton = new Button("Журнал аудита");
         customersButton = new Button("Покупатели");
         productManagementButton = new Button("Управление товарами");
+        applicationsButton = new Button("Заявки на рассрочку");
         reportButton = new Button("Отчёты");
         products = FXCollections.observableArrayList();
         filteredProducts = new FilteredList<>(products, product -> true);
@@ -164,6 +171,7 @@ public class MainView extends BorderPane {
                 event -> openProductManagementDialog()
         );
         reportButton.setOnAction(event -> openReportDialog());
+        applicationsButton.setOnAction(event -> openApplicationsDialog());
 
         if (!canCreateSales) {
             createSaleButton.setVisible(false);
@@ -183,6 +191,11 @@ public class MainView extends BorderPane {
             productManagementButton.setManaged(false);
         }
 
+        if (!canViewApplications) {
+            applicationsButton.setVisible(false);
+            applicationsButton.setManaged(false);
+        }
+
         HBox toolbar = new HBox(
                 10,
                 searchField,
@@ -191,6 +204,7 @@ public class MainView extends BorderPane {
                 createSaleButton,
                 customersButton,
                 auditLogButton,
+                applicationsButton,
                 reportButton
         );
 
@@ -401,6 +415,30 @@ public class MainView extends BorderPane {
 
         dialog.showAndWait();
     }
+    /**
+     * Открывает окно заявок на рассрочку.
+     */
+    private void openApplicationsDialog() {
+        User currentUser = authService.getCurrentUser();
+
+        if (!canViewApplications || currentUser == null
+                || currentUser.getRole() == null
+                || currentUser.getRole().getRoleType() == null) {
+            return;
+        }
+
+        ApplicationsDialog dialog = new ApplicationsDialog(
+                authService,
+                currentUser.getRole().getRoleType()
+        );
+
+        if (getScene() != null) {
+            dialog.initOwner(getScene().getWindow());
+        }
+
+        dialog.showAndWait();
+    }
+
     /**
      * Открывает окно формирования системных отчётов.
      */
