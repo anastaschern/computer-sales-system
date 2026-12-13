@@ -2,6 +2,7 @@
 package by.bsuir.computersales.client.view;
 
 import by.bsuir.computersales.client.service.ClientAuthService;
+import by.bsuir.computersales.common.dto.CreateInstallmentApplicationData;
 import by.bsuir.computersales.common.dto.CreateSaleData;
 import by.bsuir.computersales.common.dto.SaleItemData;
 import by.bsuir.computersales.common.model.Customer;
@@ -10,6 +11,7 @@ import by.bsuir.computersales.common.model.Product;
 import by.bsuir.computersales.common.protocol.RequestType;
 import by.bsuir.computersales.common.protocol.Response;
 import by.bsuir.computersales.common.protocol.ResponseStatus;
+import javafx.beans.property.ReadOnlyStringWrapper;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.concurrent.Task;
@@ -27,13 +29,14 @@ import javafx.scene.control.Spinner;
 import javafx.scene.control.SpinnerValueFactory;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
+import javafx.scene.control.TextField;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
-import javafx.beans.property.ReadOnlyStringWrapper;
 import javafx.util.StringConverter;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -44,6 +47,17 @@ public class SaleCreationDialog extends Dialog<Long> {
                     "Оформить продажу",
                     ButtonBar.ButtonData.OK_DONE
             );
+
+    private static final int MIN_INSTALLMENT_TERM = 3;
+    private static final int MAX_INSTALLMENT_TERM = 24;
+
+    private static final BigDecimal MIN_DOWN_PAYMENT_PERCENT =
+            new BigDecimal("10");
+
+    private static final BigDecimal MAX_FINANCED_AMOUNT =
+            new BigDecimal("10000.00");
+
+    private static final int MONEY_SCALE = 2;
 
     private final ClientAuthService authService;
 
@@ -58,6 +72,18 @@ public class SaleCreationDialog extends Dialog<Long> {
 
     private final Spinner<Integer> quantitySpinner =
             new Spinner<>();
+
+    private final Spinner<Integer> termSpinner =
+            new Spinner<>();
+
+    private final TextField downPaymentField =
+            new TextField();
+
+    private final Label installmentInfoLabel =
+            new Label();
+
+    private final VBox installmentPane =
+            new VBox(8);
 
     private final ObservableList<CartItem> cartItems =
             FXCollections.observableArrayList();
@@ -137,6 +163,52 @@ public class SaleCreationDialog extends Dialog<Long> {
         customerComboBox.setPrefWidth(420);
         productComboBox.setPrefWidth(420);
 
+        termSpinner.setEditable(false);
+        termSpinner.setValueFactory(
+                new SpinnerValueFactory.IntegerSpinnerValueFactory(
+                        MIN_INSTALLMENT_TERM,
+                        MAX_INSTALLMENT_TERM,
+                        12
+                )
+        );
+        termSpinner.setPrefWidth(120);
+
+        downPaymentField.setPromptText("Например, 1500.00");
+        downPaymentField.setPrefWidth(180);
+
+        GridPane installmentFields = new GridPane();
+        installmentFields.setHgap(12);
+        installmentFields.setVgap(8);
+
+        installmentFields.add(
+                new Label("Срок (месяцев):"),
+                0,
+                0
+        );
+        installmentFields.add(termSpinner, 1, 0);
+
+        installmentFields.add(
+                new Label("Первоначальный взнос (BYN):"),
+                0,
+                1
+        );
+        installmentFields.add(downPaymentField, 1, 1);
+
+        installmentPane.getChildren().addAll(
+                installmentFields,
+                installmentInfoLabel
+        );
+
+        installmentPane.setPadding(new Insets(8));
+        installmentPane.setStyle(
+                "-fx-border-color: #b0b0b0; "
+                        + "-fx-border-radius: 4; "
+                        + "-fx-background-radius: 4;"
+        );
+
+        installmentPane.setVisible(false);
+        installmentPane.setManaged(false);
+
         HBox cartButtons = new HBox(
                 10,
                 addButton,
@@ -147,6 +219,7 @@ public class SaleCreationDialog extends Dialog<Long> {
         VBox content = new VBox(
                 12,
                 fields,
+                installmentPane,
                 cartButtons,
                 new Label("Корзина продажи:"),
                 cartTable,
@@ -156,7 +229,7 @@ public class SaleCreationDialog extends Dialog<Long> {
 
         content.setPadding(new Insets(8));
         content.setPrefWidth(720);
-        content.setPrefHeight(480);
+        content.setPrefHeight(540);
 
         VBox.setVgrow(cartTable, javafx.scene.layout.Priority.ALWAYS);
 
@@ -293,6 +366,7 @@ public class SaleCreationDialog extends Dialog<Long> {
                         PaymentType.INSTALLMENT
                 )
         );
+
         paymentTypeComboBox.setValue(PaymentType.FULL_PAYMENT);
 
         quantitySpinner.setEditable(true);
@@ -305,6 +379,20 @@ public class SaleCreationDialog extends Dialog<Long> {
         );
 
         productComboBox.setOnAction(event -> updateQuantityLimit());
+
+        paymentTypeComboBox.setOnAction(
+                event -> updateInstallmentVisibility()
+        );
+
+        downPaymentField.textProperty().addListener(
+                (observable, oldValue, newValue) ->
+                        updateInstallmentInfo()
+        );
+
+        termSpinner.valueProperty().addListener(
+                (observable, oldValue, newValue) ->
+                        updateInstallmentInfo()
+        );
 
         addButton.setOnAction(event -> addProduct());
         removeButton.setOnAction(event -> removeProduct());
@@ -487,6 +575,100 @@ public class SaleCreationDialog extends Dialog<Long> {
         );
     }
 
+    private void updateInstallmentVisibility() {
+        boolean installmentSelected =
+                paymentTypeComboBox.getValue() == PaymentType.INSTALLMENT;
+
+        installmentPane.setVisible(installmentSelected);
+        installmentPane.setManaged(installmentSelected);
+
+        if (installmentSelected) {
+            if (downPaymentField.getText().isBlank()) {
+                downPaymentField.setText(
+                        calculateMinimumDownPayment().toPlainString()
+                );
+            }
+
+            updateInstallmentInfo();
+        }
+    }
+
+    private BigDecimal calculateTotal() {
+        return cartItems.stream()
+                .map(this::calculateItemTotal)
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+    }
+
+    private BigDecimal calculateMinimumDownPayment() {
+        BigDecimal total = calculateTotal();
+
+        BigDecimal percentageMinimum = total
+                .multiply(MIN_DOWN_PAYMENT_PERCENT)
+                .divide(
+                        new BigDecimal("100"),
+                        MONEY_SCALE,
+                        RoundingMode.CEILING
+                );
+
+        BigDecimal financingMinimum = total
+                .subtract(MAX_FINANCED_AMOUNT)
+                .max(BigDecimal.ZERO);
+
+        return percentageMinimum
+                .max(financingMinimum)
+                .setScale(MONEY_SCALE, RoundingMode.CEILING);
+    }
+
+    private void updateInstallmentInfo() {
+        BigDecimal total = calculateTotal();
+
+        if (total.signum() <= 0) {
+            installmentInfoLabel.setText(
+                    "Добавьте товары, чтобы рассчитать условия рассрочки."
+            );
+            return;
+        }
+
+        BigDecimal minimumDownPayment =
+                calculateMinimumDownPayment();
+
+        String downPaymentText = downPaymentField.getText();
+
+        if (downPaymentText == null || downPaymentText.isBlank()) {
+            installmentInfoLabel.setText(
+                    "Минимальный первоначальный взнос: "
+                            + minimumDownPayment.toPlainString()
+                            + " BYN."
+            );
+            return;
+        }
+
+        try {
+            BigDecimal downPayment = parseMoney(downPaymentText);
+
+            BigDecimal financedAmount = total.subtract(downPayment);
+
+            installmentInfoLabel.setText(
+                    "Минимальный взнос: "
+                            + minimumDownPayment.toPlainString()
+                            + " BYN. Финансирование: "
+                            + financedAmount.toPlainString()
+                            + " BYN."
+            );
+        } catch (NumberFormatException exception) {
+            installmentInfoLabel.setText(
+                    "Введите корректную сумму первоначального взноса."
+            );
+        }
+    }
+
+    private BigDecimal parseMoney(String value) {
+        return new BigDecimal(
+                value.trim().replace(',', '.')
+        ).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+    }
+
     private void addProduct() {
         Product product = productComboBox.getValue();
 
@@ -556,13 +738,13 @@ public class SaleCreationDialog extends Dialog<Long> {
     }
 
     private void updateTotal() {
-        BigDecimal total = cartItems.stream()
-                .map(this::calculateItemTotal)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal total = calculateTotal();
 
         totalLabel.setText(
                 "Итого: " + total.toPlainString() + " BYN"
         );
+
+        updateInstallmentInfo();
     }
 
     private void submitSale(Button createButton) {
@@ -593,6 +775,60 @@ public class SaleCreationDialog extends Dialog<Long> {
             return;
         }
 
+        int termMonths = termSpinner.getValue();
+        BigDecimal downPayment = null;
+
+        if (paymentType == PaymentType.INSTALLMENT) {
+            try {
+                downPayment = parseMoney(
+                        downPaymentField.getText()
+                );
+            } catch (RuntimeException exception) {
+                showError(
+                        "Некорректный первоначальный взнос",
+                        "Введите сумму числом, например 1500.00."
+                );
+                return;
+            }
+
+            BigDecimal total = calculateTotal();
+            BigDecimal minimumDownPayment =
+                    calculateMinimumDownPayment();
+
+            if (termMonths < MIN_INSTALLMENT_TERM
+                    || termMonths > MAX_INSTALLMENT_TERM) {
+                showError(
+                        "Некорректный срок",
+                        "Срок рассрочки должен составлять от "
+                                + MIN_INSTALLMENT_TERM
+                                + " до "
+                                + MAX_INSTALLMENT_TERM
+                                + " месяцев."
+                );
+                return;
+            }
+
+            if (downPayment.compareTo(BigDecimal.ZERO) <= 0
+                    || downPayment.compareTo(total) >= 0) {
+                showError(
+                        "Некорректный первоначальный взнос",
+                        "Первоначальный взнос должен быть больше нуля "
+                                + "и меньше стоимости продажи."
+                );
+                return;
+            }
+
+            if (downPayment.compareTo(minimumDownPayment) < 0) {
+                showError(
+                        "Недостаточный первоначальный взнос",
+                        "Минимальный первоначальный взнос для этой продажи: "
+                                + minimumDownPayment.toPlainString()
+                                + " BYN."
+                );
+                return;
+            }
+        }
+
         List<SaleItemData> items = cartItems.stream()
                 .map(item -> new SaleItemData(
                         item.product().getProductId(),
@@ -606,40 +842,102 @@ public class SaleCreationDialog extends Dialog<Long> {
                 items
         );
 
+        BigDecimal finalDownPayment = downPayment;
+
         createButton.setDisable(true);
         addButton.setDisable(true);
         removeButton.setDisable(true);
         statusLabel.setText("Оформление продажи...");
 
-        Task<Long> task = new Task<>() {
+        Task<SubmissionResult> task = new Task<>() {
             @Override
-            protected Long call() throws Exception {
-                Response response =
+            protected SubmissionResult call() throws Exception {
+                Response saleResponse =
                         authService.sendAuthenticatedRequest(
                                 RequestType.CREATE_SALE,
                                 saleData
                         );
 
-                if (response.getStatus() != ResponseStatus.SUCCESS) {
+                if (saleResponse.getStatus() != ResponseStatus.SUCCESS) {
                     throw new IllegalStateException(
-                            response.getMessage() == null
+                            saleResponse.getMessage() == null
                                     ? "Сервер не смог оформить продажу."
-                                    : response.getMessage()
+                                    : saleResponse.getMessage()
                     );
                 }
 
-                if (!(response.getPayload() instanceof Long saleId)) {
+                if (!(saleResponse.getPayload() instanceof Long saleId)) {
                     throw new IllegalStateException(
                             "Сервер не вернул идентификатор продажи."
                     );
                 }
 
-                return saleId;
+                if (paymentType == PaymentType.FULL_PAYMENT) {
+                    return new SubmissionResult(saleId, null);
+                }
+
+                CreateInstallmentApplicationData applicationData =
+                        new CreateInstallmentApplicationData(
+                                saleId,
+                                termMonths,
+                                finalDownPayment
+                        );
+
+                Response applicationResponse =
+                        authService.sendAuthenticatedRequest(
+                                RequestType.CREATE_INSTALLMENT_APPLICATION,
+                                applicationData
+                        );
+
+                if (applicationResponse.getStatus()
+                        != ResponseStatus.SUCCESS) {
+                    String message = applicationResponse.getMessage() == null
+                            ? "Не удалось создать заявку на рассрочку."
+                            : applicationResponse.getMessage();
+
+                    return new SubmissionResult(
+                            saleId,
+                            message
+                    );
+                }
+
+                if (!(applicationResponse.getPayload() instanceof Long)) {
+                    return new SubmissionResult(
+                            saleId,
+                            "Продажа создана, но сервер не вернул "
+                                    + "идентификатор заявки на рассрочку."
+                    );
+                }
+
+                return new SubmissionResult(saleId, null);
             }
         };
 
         task.setOnSucceeded(event -> {
-            setResult(task.getValue());
+            SubmissionResult result = task.getValue();
+
+            if (result.warning() != null) {
+                setResult(result.saleId());
+                close();
+
+                Alert alert = new Alert(Alert.AlertType.WARNING);
+                alert.setTitle("Продажа создана");
+                alert.setHeaderText(
+                        "Продажа оформлена, но заявка на рассрочку не создана"
+                );
+                alert.setContentText(
+                        result.warning()
+                                + "\n\nПродажа №"
+                                + result.saleId()
+                                + " уже сохранена. "
+                                + "Не создавайте её повторно."
+                );
+                alert.showAndWait();
+
+                return;
+            }
+
+            setResult(result.saleId());
             close();
         });
 
@@ -650,7 +948,9 @@ public class SaleCreationDialog extends Dialog<Long> {
                     ? "Неизвестная ошибка."
                     : error.getMessage();
 
-            statusLabel.setText("Ошибка оформления продажи: " + message);
+            statusLabel.setText(
+                    "Ошибка оформления продажи: " + message
+            );
 
             createButton.setDisable(false);
             addButton.setDisable(false);
@@ -687,6 +987,12 @@ public class SaleCreationDialog extends Dialog<Long> {
     private record LoadedData(
             List<Customer> customers,
             List<Product> products
+    ) {
+    }
+
+    private record SubmissionResult(
+            Long saleId,
+            String warning
     ) {
     }
 }
