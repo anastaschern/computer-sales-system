@@ -24,6 +24,7 @@ import by.bsuir.computersales.server.dao.SaleDao;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import by.bsuir.computersales.server.exception.BusinessRuleException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -38,7 +39,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-
+import java.sql.Connection;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -498,6 +499,50 @@ class InstallmentServiceTest {
                 service.validateApplication(currentApplication);
 
         assertTrue(errors.isEmpty());
+    }
+
+    @Test
+    void approveApplicationShouldRejectRepeatedApproval() {
+        InstallmentApplication application = createApplication(
+                createSale(1L, createCustomer(), "1000"),
+                1L
+        );
+
+        applicationDao.add(application);
+
+        InstallmentService approvalService =
+                InstallmentService.withTransactionExecutor(
+                        applicationDao,
+                        paymentScheduleDao,
+                        paymentDao,
+                        saleDao,
+                        serviceConfig(),
+                        operation -> operation.execute(null)
+                );
+
+        User reviewer = createReviewer();
+
+        // Первое утверждение должно пройти успешно.
+        List<PaymentScheduleItem> schedule =
+                approvalService.approveApplication(1L, reviewer);
+
+        assertEquals(12, schedule.size());
+        assertEquals(
+                InstallmentApplicationStatus.APPROVED,
+                application.getStatus()
+        );
+
+        // Повторное утверждение должно быть запрещено.
+        assertThrows(
+                BusinessRuleException.class,
+                () -> approvalService.approveApplication(1L, reviewer)
+        );
+
+        // Повторный график не должен появиться.
+        assertEquals(
+                12,
+                paymentScheduleDao.findByApplicationId(1L).size()
+        );
     }
     // Утверждение заявки и создание графика платежей
 
@@ -1207,7 +1252,13 @@ class InstallmentServiceTest {
                                     .equals(applicationId))
                     .findFirst();
         }
-
+        @Override
+        public void lockById(
+                Connection connection,
+                Long applicationId
+        ) {
+            // В тестовой реализации блокировка базы данных не требуется.
+        }
         @Override
         public Optional<InstallmentApplication> findBySaleId(
                 Long saleId

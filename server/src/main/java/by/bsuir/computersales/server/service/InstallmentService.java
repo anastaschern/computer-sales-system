@@ -678,49 +678,54 @@ public class InstallmentService {
             );
         }
 
-        InstallmentApplication application =
-                applicationDao.findById(applicationId)
-                        .orElseThrow(() -> new ValidationException(
-                                "Заявка с идентификатором "
-                                        + applicationId + " не найдена"
-                        ));
-
-        InstallmentApplicationStatus currentStatus =
-                application.getStatus();
-
-        if (currentStatus != InstallmentApplicationStatus.CREATED
-                && currentStatus != InstallmentApplicationStatus.ON_REVIEW) {
-            throw new BusinessRuleException(
-                    "Можно утверждать только созданные заявки "
-                            + "или заявки, находящиеся на рассмотрении"
-            );
-        }
-
-        List<String> errors = validateApplication(application);
-
-        if (!errors.isEmpty()) {
-            throw new BusinessRuleException(
-                    "Заявка не может быть утверждена: "
-                            + String.join("; ", errors)
-            );
-        }
-
-        LocalDateTime approvalDateTime = LocalDateTime.now();
-        LocalDate approvalDate = approvalDateTime.toLocalDate();
-
-        application.setReviewer(reviewer);
-        application.setDecisionDate(approvalDateTime);
-        application.setDecisionReason(null);
-        application.setStatus(InstallmentApplicationStatus.APPROVED);
-
-        ScheduleCalculator calculator = new ScheduleCalculator();
-
-        List<PaymentScheduleItem> scheduleItems =
-                calculator.calculate(application, approvalDate);
-
         return transactionExecutor.execute(connection -> {
-            applicationDao.update(connection, application);
+            // Блокируем заявку до завершения транзакции.
+            applicationDao.lockById(connection, applicationId);
 
+            // Повторно читаем заявку после получения блокировки.
+            InstallmentApplication application =
+                    applicationDao.findById(connection, applicationId)
+                            .orElseThrow(() -> new ValidationException(
+                                    "Заявка с идентификатором "
+                                            + applicationId + " не найдена"
+                            ));
+
+            InstallmentApplicationStatus currentStatus =
+                    application.getStatus();
+
+            if (currentStatus != InstallmentApplicationStatus.CREATED
+                    && currentStatus != InstallmentApplicationStatus.ON_REVIEW) {
+                throw new BusinessRuleException(
+                        "Можно утверждать только созданные заявки "
+                                + "или заявки, находящиеся на рассмотрении"
+                );
+            }
+
+            List<String> errors = validateApplication(application);
+
+            if (!errors.isEmpty()) {
+                throw new BusinessRuleException(
+                        "Заявка не может быть утверждена: "
+                                + String.join("; ", errors)
+                );
+            }
+
+            LocalDateTime approvalDateTime = LocalDateTime.now();
+
+            application.setReviewer(reviewer);
+            application.setDecisionDate(approvalDateTime);
+            application.setDecisionReason(null);
+            application.setStatus(InstallmentApplicationStatus.APPROVED);
+
+            ScheduleCalculator calculator = new ScheduleCalculator();
+
+            List<PaymentScheduleItem> scheduleItems =
+                    calculator.calculate(
+                            application,
+                            approvalDateTime.toLocalDate()
+                    );
+
+            applicationDao.update(connection, application);
             paymentScheduleDao.createAll(connection, scheduleItems);
 
             return scheduleItems;

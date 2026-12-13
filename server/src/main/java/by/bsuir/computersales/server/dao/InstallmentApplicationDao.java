@@ -27,7 +27,19 @@ public interface InstallmentApplicationDao {
      * @return найденная заявка или пустой Optional
      */
     Optional<InstallmentApplication> findById(Long applicationId);
-
+    /**
+     * Находит заявку по идентификатору в рамках текущей транзакции.
+     *
+     * @param connection соединение текущей транзакции
+     * @param applicationId идентификатор заявки
+     * @return найденная заявка или пустой Optional
+     */
+    default Optional<InstallmentApplication> findById(
+            Connection connection,
+            Long applicationId
+    ) {
+        return findById(applicationId);
+    }
     /**
      * Находит заявку по идентификатору продажи.
      *

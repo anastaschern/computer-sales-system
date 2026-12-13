@@ -204,6 +204,53 @@ public class InstallmentApplicationDaoImpl
         return applications.stream().findFirst();
     }
 
+    /**
+     * Находит заявку через соединение текущей транзакции.
+     *
+     * @param connection соединение текущей транзакции
+     * @param applicationId идентификатор заявки
+     * @return найденная заявка или пустой Optional
+     */
+    @Override
+    public Optional<InstallmentApplication> findById(
+            Connection connection,
+            Long applicationId
+    ) {
+        if (connection == null) {
+            throw new IllegalArgumentException(
+                    "Соединение с базой данных не должно быть null"
+            );
+        }
+
+        validateId(applicationId, "заявки на рассрочку");
+
+        String sql = SELECT_APPLICATIONS_SQL
+                + " WHERE ia.application_id = ?";
+
+        List<InstallmentApplication> applications = new ArrayList<>();
+
+        try (PreparedStatement statement =
+                     connection.prepareStatement(sql)) {
+
+            statement.setLong(1, applicationId);
+
+            try (ResultSet resultSet = statement.executeQuery()) {
+                while (resultSet.next()) {
+                    applications.add(mapApplication(resultSet));
+                }
+            }
+
+            return applications.stream().findFirst();
+
+        } catch (SQLException exception) {
+            throw new DataAccessException(
+                    "Не удалось найти заявку на рассрочку "
+                            + "по идентификатору " + applicationId,
+                    exception
+            );
+        }
+    }
+
     @Override
     public Optional<InstallmentApplication> findBySaleId(Long saleId) {
         validateId(saleId, "продажи");
