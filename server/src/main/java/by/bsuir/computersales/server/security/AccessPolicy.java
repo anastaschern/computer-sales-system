@@ -162,6 +162,17 @@ public final class AccessPolicy {
                             Set.of(RoleType.ADMIN)
                     ),
 
+                    // Формирование отчётов — доступно всем ролям;
+// конкретные виды отчётов проверяются в ReportService.
+                    Map.entry(
+                            RequestType.GENERATE_REPORT,
+                            Set.of(
+                                    RoleType.ADMIN,
+                                    RoleType.SALES_MANAGER,
+                                    RoleType.INSTALLMENT_SPECIALIST
+                            )
+                    ),
+
                     // Управление пользователями — только администратор.
                     Map.entry(
                             RequestType.GET_USERS,

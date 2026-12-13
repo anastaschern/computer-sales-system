@@ -35,6 +35,7 @@ import by.bsuir.computersales.server.service.UserService;
 import by.bsuir.computersales.server.dao.AuditDao;
 import by.bsuir.computersales.server.dao.AuditDaoImpl;
 import by.bsuir.computersales.server.service.AuditService;
+import by.bsuir.computersales.server.service.ReportService;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -79,6 +80,7 @@ public class ServerMain {
     private final RoleDao roleDao;
     private final UserService userService;
     private final AuditService auditService;
+    private final ReportService reportService;
 
     private ServerSocket serverSocket;
     private volatile boolean running;
@@ -173,6 +175,13 @@ public class ServerMain {
                 databaseManager
         );
 
+        // Сервис формирования отчётов.
+        this.reportService = new ReportService(
+                saleService,
+                productService,
+                installmentService
+        );
+
 // Сервис платежей.
         this.paymentService = new PaymentService(
                 paymentDao,
@@ -258,7 +267,8 @@ public class ServerMain {
                                     productService,
                                     categoryService,
                                     userService,
-                                    auditService
+                                    auditService,
+                                    reportService
                             ).run();
 
                         } finally {

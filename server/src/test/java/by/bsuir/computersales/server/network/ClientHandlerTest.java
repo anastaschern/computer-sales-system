@@ -11,6 +11,8 @@ import by.bsuir.computersales.common.dto.CreateSaleData;
 import by.bsuir.computersales.common.dto.SaleItemData;
 import by.bsuir.computersales.common.model.PaymentType;
 import by.bsuir.computersales.common.model.RoleType;
+import by.bsuir.computersales.common.dto.ReportRequestData;
+import by.bsuir.computersales.common.dto.ReportType;
 
 import java.net.SocketTimeoutException;
 import java.io.Serializable;
@@ -88,7 +90,71 @@ class ClientHandlerTest {
             assertFalse(connection.handlerThread.isAlive());
         }
     }
+    /**
+     * Проверяет, что ReportRequestData и ReportType
+     * проходят фильтр десериализации при передаче через сокет.
+     */
+    @Test
+    void shouldAcceptReportRequestDataThroughInputFilter() throws Exception {
+        try (TestConnection connection = openConnection()) {
 
+            ReportRequestData reportData = new ReportRequestData(
+                    ReportType.PRODUCT_STOCK,
+                    null,
+                    null
+            );
+
+            Request request = new Request(
+                    RequestType.GENERATE_REPORT,
+                    null,
+                    reportData
+            );
+
+            connection.output.writeObject(request);
+            connection.output.flush();
+
+            Response response =
+                    (Response) connection.input.readObject();
+
+            assertNotNull(response);
+
+            assertEquals(
+                    request.getRequestId(),
+                    response.getRequestId()
+            );
+
+            // Ошибка сервиса допустима: в этом тесте он не подключён.
+            // Главное — запрос должен пройти десериализацию.
+            assertEquals(
+                    ResponseStatus.ERROR,
+                    response.getStatus()
+            );
+
+            Request disconnectRequest = new Request(
+                    RequestType.DISCONNECT,
+                    null,
+                    null
+            );
+
+            connection.output.writeObject(disconnectRequest);
+            connection.output.flush();
+
+            Response disconnectResponse =
+                    (Response) connection.input.readObject();
+
+            assertEquals(
+                    ResponseStatus.SUCCESS,
+                    disconnectResponse.getStatus()
+            );
+
+            connection.handlerThread.join(3000);
+
+            assertFalse(
+                    connection.handlerThread.isAlive(),
+                    "Обработчик должен штатно завершиться"
+            );
+        }
+    }
     /**
      * Проверяет отклонение перечисления,
      * отсутствующего в списке разрешённых типов.

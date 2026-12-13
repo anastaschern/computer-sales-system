@@ -52,6 +52,10 @@ import by.bsuir.computersales.common.dto.UpdateUserData;
 import by.bsuir.computersales.server.service.UserService;
 import by.bsuir.computersales.server.service.AuditService;
 import by.bsuir.computersales.common.model.AuditEvent;
+import by.bsuir.computersales.common.dto.ReportRequestData;
+import by.bsuir.computersales.common.dto.ReportType;
+import by.bsuir.computersales.common.dto.ReportRow;
+import by.bsuir.computersales.server.service.ReportService;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -100,6 +104,7 @@ public class ClientHandler implements Runnable {
     private final CategoryService categoryService;
     private final UserService userService;
     private final AuditService auditService;
+    private final ReportService reportService;
 
     private volatile boolean running = true;
 
@@ -296,6 +301,8 @@ public class ClientHandler implements Runnable {
 
     /**
      * Полный конструктор со всеми сервисами приложения.
+     *
+     * Сохранён для совместимости со старыми вызовами.
      */
     public ClientHandler(
             Socket clientSocket,
@@ -311,6 +318,44 @@ public class ClientHandler implements Runnable {
             CategoryService categoryService,
             UserService userService,
             AuditService auditService
+    ) {
+        this(
+                clientSocket,
+                authService,
+                productDao,
+                customerDao,
+                userDao,
+                saleService,
+                installmentService,
+                paymentService,
+                customerService,
+                productService,
+                categoryService,
+                userService,
+                auditService,
+                null
+        );
+    }
+
+    /**
+     * Полный конструктор со всеми сервисами приложения,
+     * включая формирование отчётов.
+     */
+    public ClientHandler(
+            Socket clientSocket,
+            AuthService authService,
+            ProductDao productDao,
+            CustomerDao customerDao,
+            UserDao userDao,
+            SaleService saleService,
+            InstallmentService installmentService,
+            PaymentService paymentService,
+            CustomerService customerService,
+            ProductService productService,
+            CategoryService categoryService,
+            UserService userService,
+            AuditService auditService,
+            ReportService reportService
     ) {
         if (clientSocket == null) {
             throw new IllegalArgumentException(
@@ -331,6 +376,7 @@ public class ClientHandler implements Runnable {
         this.categoryService = categoryService;
         this.userService = userService;
         this.auditService = auditService;
+        this.reportService = reportService;
     }
 
     @Override
@@ -441,11 +487,13 @@ public class ClientHandler implements Runnable {
                     || serialClass == UpdateCategoryData.class
                     || serialClass == RegisterPaymentData.class
                     || serialClass == GetPaymentsData.class
+                    || serialClass == ReportRequestData.class
 
                     || serialClass == PaymentType.class
                     || serialClass == PaymentMethod.class
                     || serialClass == PaymentPurpose.class
                     || serialClass == InstallmentApplicationStatus.class
+                    || serialClass == ReportType.class
 
                     || serialClass == Long.class
                     || serialClass == Number.class
@@ -743,6 +791,8 @@ public class ClientHandler implements Runnable {
             case UPDATE_USER -> processUpdateUser(request, authenticatedUserId);
             case BLOCK_USER -> processBlockUser(request, authenticatedUserId);
             case GET_AUDIT_LOG -> processGetAuditLog(request);
+            case GENERATE_REPORT ->
+                    processGenerateReport(request, authenticatedUser);
 
             default -> Response.error(
                     request.getRequestId(),
@@ -1900,7 +1950,40 @@ public class ClientHandler implements Runnable {
                 category
         );
     }
+    /**
+     * Формирует отчёт по переданным параметрам.
+     */
+    private Response processGenerateReport(
+            Request request,
+            User authenticatedUser
+    ) {
+        if (reportService == null) {
+            return Response.error(
+                    request.getRequestId(),
+                    ErrorCode.INTERNAL,
+                    "Сервис формирования отчётов недоступен."
+            );
+        }
 
+        if (!(request.getPayload() instanceof ReportRequestData data)) {
+            return Response.error(
+                    request.getRequestId(),
+                    ErrorCode.VALIDATION,
+                    "Переданы некорректные параметры отчёта."
+            );
+        }
+
+        List<ReportRow> rows = reportService.generateReport(
+                data,
+                authenticatedUser
+        );
+
+        return Response.success(
+                request.getRequestId(),
+                "Отчёт успешно сформирован.",
+                (java.io.Serializable) new ArrayList<>(rows)
+        );
+    }
     /**
      * Возвращает полный журнал аудита.
      *

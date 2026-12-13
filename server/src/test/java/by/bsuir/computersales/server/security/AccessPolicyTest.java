@@ -115,6 +115,12 @@ class AccessPolicyTest {
                 {RequestType.GET_AUDIT_LOG, RoleType.SALES_MANAGER, false},
                 {RequestType.GET_AUDIT_LOG, RoleType.INSTALLMENT_SPECIALIST, false},
 
+                // Формирование отчётов разрешено всем ролям.
+// Доступ к конкретному виду отчёта проверяет ReportService.
+                {RequestType.GENERATE_REPORT, RoleType.ADMIN, true},
+                {RequestType.GENERATE_REPORT, RoleType.SALES_MANAGER, true},
+                {RequestType.GENERATE_REPORT, RoleType.INSTALLMENT_SPECIALIST, true},
+
                 // Управление пользователями — только администратор.
                 {RequestType.GET_USERS, RoleType.ADMIN, true},
                 {RequestType.GET_USERS, RoleType.SALES_MANAGER, false},
@@ -184,6 +190,7 @@ class AccessPolicyTest {
                 RequestType.DEACTIVATE_PRODUCT,
                 RequestType.GET_CATEGORIES,
                 RequestType.GET_AUDIT_LOG,
+                RequestType.GENERATE_REPORT,
                 RequestType.CREATE_CATEGORY,
                 RequestType.UPDATE_CATEGORY,
                 RequestType.GET_USERS,
